@@ -159,6 +159,17 @@ gnome-extensions enable desktop-dog@custom.local
 ```
 
 This resets every option, including the dog's saved position, to defaults. If you replaced the extension files, log out and back in first so GNOME Shell loads the new code.
+
+
+---
+
+## Unhide the pet
+```bash 
+dconf write /org/gnome/shell/extensions/desktop-dog/show-dog true
+gnome-extensions enable desktop-dog@custom.local
+```
+This will show the dog if it doesn't appear after some time if you click on hide dog button.
+
 ---
 
 ## Uninstall
