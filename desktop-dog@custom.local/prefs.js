@@ -86,6 +86,15 @@ export default class DesktopDogPreferences extends ExtensionPreferences {
         });
         appearance.add(posRow);
 
+        const fullscreenRow = new Adw.SwitchRow({
+            title: _('Show over fullscreen windows'),
+            subtitle: _('Keep your pet visible on top of videos and games ' +
+                '(off: it politely steps aside)'),
+        });
+        settings.bind('show-in-fullscreen', fullscreenRow, 'active',
+            Gio.SettingsBindFlags.DEFAULT);
+        appearance.add(fullscreenRow);
+
         // ---- Behaviour -------------------------------------------------
         const behaviour = new Adw.PreferencesGroup({
             title: _('Behaviour'),
@@ -123,11 +132,55 @@ export default class DesktopDogPreferences extends ExtensionPreferences {
 
         const soundRow = new Adw.SwitchRow({
             title: _('Enable sound'),
-            subtitle: _('Play a short cue on interactions (needs GSound)'),
+            subtitle: _('Short bundled cues: a yip, a munch and a yawn'),
         });
         settings.bind('enable-sound', soundRow, 'active',
             Gio.SettingsBindFlags.DEFAULT);
         behaviour.add(soundRow);
+
+        // ---- Bedtime -----------------------------------------------------
+        const bedtime = new Adw.PreferencesGroup({
+            title: _('Bedtime'),
+            description: _('Your pet curls up on its own at night. Waking it ' +
+                'by hand buys it ten minutes before it dozes off again.'),
+        });
+        page.add(bedtime);
+
+        const nightRow = new Adw.SwitchRow({
+            title: _('Sleep at night'),
+            subtitle: _('Automatically sleep between the hours below'),
+        });
+        settings.bind('night-sleep', nightRow, 'active',
+            Gio.SettingsBindFlags.DEFAULT);
+        bedtime.add(nightRow);
+
+        const startRow = new Adw.SpinRow({
+            title: _('Falls asleep at'),
+            subtitle: _('Hour of day, 0–23'),
+            adjustment: new Gtk.Adjustment({
+                lower: 0, upper: 23, step_increment: 1, page_increment: 1,
+                value: settings.get_int('night-start'),
+            }),
+        });
+        settings.bind('night-start', startRow, 'value',
+            Gio.SettingsBindFlags.DEFAULT);
+        settings.bind('night-sleep', startRow, 'sensitive',
+            Gio.SettingsBindFlags.GET);
+        bedtime.add(startRow);
+
+        const endRow = new Adw.SpinRow({
+            title: _('Wakes up at'),
+            subtitle: _('Hour of day, 0–23'),
+            adjustment: new Gtk.Adjustment({
+                lower: 0, upper: 23, step_increment: 1, page_increment: 1,
+                value: settings.get_int('night-end'),
+            }),
+        });
+        settings.bind('night-end', endRow, 'value',
+            Gio.SettingsBindFlags.DEFAULT);
+        settings.bind('night-sleep', endRow, 'sensitive',
+            Gio.SettingsBindFlags.GET);
+        bedtime.add(endRow);
 
         // ---- Reactions ---------------------------------------------------
         const reactions = new Adw.PreferencesGroup({

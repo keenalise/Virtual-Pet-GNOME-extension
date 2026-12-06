@@ -97,6 +97,32 @@
       <description>Show occasional moods (excited, happy, grumpy, tired) based on the app you are focused on.</description>
     </key>
 
+    <key name="night-sleep" type="b">
+      <default>true</default>
+      <summary>Sleep at night</summary>
+      <description>Automatically curl up and sleep during the night hours below.</description>
+    </key>
+
+    <key name="night-start" type="i">
+      <range min="0" max="23"/>
+      <default>22</default>
+      <summary>Bedtime hour</summary>
+      <description>Hour (0-23) at which the pet falls asleep.</description>
+    </key>
+
+    <key name="night-end" type="i">
+      <range min="0" max="23"/>
+      <default>6</default>
+      <summary>Wake-up hour</summary>
+      <description>Hour (0-23) at which the pet wakes up again.</description>
+    </key>
+
+    <key name="show-in-fullscreen" type="b">
+      <default>false</default>
+      <summary>Show over fullscreen windows</summary>
+      <description>Keep the pet visible on top of fullscreen windows (videos, games).</description>
+    </key>
+
     <key name="reset-position" type="b">
       <default>false</default>
       <summary>Reset-position trigger</summary>

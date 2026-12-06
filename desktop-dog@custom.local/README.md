@@ -60,6 +60,11 @@ is.
 | Click & drag | Move the dog anywhere; it stays where you drop it |
 | Right click | Context menu |
 
+**Feeding** runs as a sequence: the pet noses down at its treat, nibbles, then
+chews with the treat gone and finishes with a happy bounce.
+**Playing** boots a ball away — it arcs out, bounces and rolls back to the
+paws, twice. **Vibing to music** puts a pair of headphones on.
+
 **Context menu:** name header · Pet · Feed · Play · Sleep/Wake · Sound toggle ·
 React to my activity · Reset position · Hide (turns the extension off) ·
 Preferences.
@@ -75,6 +80,19 @@ Set a name in **Preferences → Your pet → Name**. It appears as the header of
 the right-click menu, in the *Pet …* / *Feed …* items, and on a small name tag
 when you hover over your pet.
 
+### Bedtime
+
+By default your pet falls asleep at **22:00** and wakes at **06:00**. Both
+hours (and the whole feature) are configurable under **Preferences → Bedtime**.
+Waking it by hand during the night snoozes the schedule for ten minutes rather
+than fighting you on the next check.
+
+### Fullscreen
+
+By default the pet steps aside for fullscreen windows. Turn on
+**Preferences → Appearance → Show over fullscreen windows** to keep it visible
+on top of videos and games.
+
 ### Reacting to what you're doing (opt-in)
 
 Turn on **React to my activity** (context menu, or Preferences → Reactions).
@@ -83,7 +101,7 @@ leaves your machine:
 
 | Signal | How it's detected | What the pet does |
 |---|---|---|
-| Music | any MPRIS player reporting `PlaybackStatus = Playing` | bobs and sways along, with the odd ♪ |
+| Music | any MPRIS player reporting `PlaybackStatus = Playing` | puts headphones on, bobs and sways, with the odd ♪ |
 | Focused app | `Shell.WindowTracker` (editor/IDE/terminal, browser, media, creative) | occasional "mood beats" |
 
 While you're **coding**, the mood depends on how long the session has run:
@@ -221,10 +239,13 @@ Then restart GNOME Shell.
 
 ## Notes & limitations (honest)
 
-- **Sound** is **off by default**. When enabled it uses the optional **GSound**
-  library to play a short system cue. No custom bark audio is bundled; if GSound
-  isn't available the toggle simply stays silent (no errors). To add a real
-  bark, drop a `bark.oga` into `assets/` and adjust `_playSound()`.
+- **Sound** is **off by default**. When enabled it plays the small bundled cues
+  in `sounds/` (`bark.wav`, `munch.wav`, `yawn.wav`) through Mutter's own sound
+  player — the same one GNOME uses for notification sounds, so no extra library
+  is needed. (Earlier versions used GSound, whose typelib isn't installed on a
+  stock Ubuntu 24.04, which is why sound was silent.) The cues are synthesised
+  by `tools/gen_sounds.py`; replace the `.wav` files with your own recordings
+  if you'd rather have a real bark.
 - **Hiding the dog** turns the extension off. Switch it back on in Extension
   Manager / Extensions (there's deliberately no always-on tray icon).
 - **"Vibing" is not beat-detection.** The pet bobs at a fixed, pleasant tempo
@@ -259,8 +280,10 @@ desktop-dog@custom.local/
 ├── stylesheet.css         # transparent host widget + effect label styling
 ├── schemas/
 │   └── org.gnome.shell.extensions.desktop-dog.gschema.xml
-├── assets/                # dog-idle / blink / wag / happy / sleep / eating / playing / petted .svg
+├── assets/                # 13 dog poses + ball.svg
+├── sounds/                # bark.wav / munch.wav / yawn.wav
 ├── tools/gen_dog.py       # sprite generator (dev only; not required at runtime)
+├── tools/gen_sounds.py    # sound generator (dev only)
 ├── install.sh / uninstall.sh
 └── README.md
 ```
