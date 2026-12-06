@@ -60,18 +60,22 @@ is.
 | Click & drag | Move the dog anywhere; it stays where you drop it |
 | Right click | Context menu |
 
-**Feeding** runs as a sequence: the pet noses down at its treat, nibbles, then
-chews with the treat gone and finishes with a happy bounce.
-**Playing** boots a ball away — it arcs out, bounces and rolls back to the
-paws, twice. **Vibing to music** puts a pair of headphones on, and **reading**
-puts on glasses with a laptop.
+**Feeding** lifts the treat up to the muzzle and eats it in three bites — the
+treat visibly shrinks and disappears, with a chew between each bite and a happy
+bounce at the end.
+
+**Playing** is a proper kick-about: the pet stands up, boots the ball across
+the desktop, runs after it (mirrored to face the way it's going, toward
+whichever side of the screen has room), and trots back with it to exactly where
+it started.
 
 **Context menu:** name header · Pet · Feed · Play · Sleep/Wake · Sound toggle ·
-React to my activity · Reset position · Hide (turns the extension off) ·
-Preferences.
+React to my activity · **Test sound** · Reset position ·
+Hide (turns the extension off) · Preferences.
 
-**Preferences:** pet name, dog size, initial corner, enable animations, idle
-breathing, idle frequency, sound, activity reactions, reset position, reset all.
+**Preferences:** pet name, dog size, initial corner, show over fullscreen,
+animations, idle breathing, idle frequency, sound, bedtime hours, activity
+reactions, study/fun site lists, idle patience, reset position, reset all.
 
 Position (and sleep state) are remembered across GNOME Shell restarts.
 
@@ -113,9 +117,36 @@ or when you're not in a recognised app.
 | Active app | Activity | Pet |
 |---|---|---|
 | Editors, IDEs, terminals, **Claude** | `coding` | mood beats (excited → happy → grumpy → tired) |
-| Browsers, PDF/ebook readers | `reading` | puts on **glasses** and sits with a **laptop** on its lap |
-| Media players | `media` | vibes (with music) |
+| Browser on a **study site**, PDF/ebook readers | `reading` | puts on **glasses** and sits with a **laptop** on its lap |
+| Browser on a **fun site** | `fun` | messes about — playing, excited, tail going |
+| Media players | `media` | headphones on, vibes |
 | Anything else | `other` | idle, or vibes if music is playing |
+
+### Study sites vs fun sites
+
+Browser windows are split by what you're actually looking at.
+**Preferences → Websites** holds two comma-separated keyword lists:
+
+- **Study sites** (default includes `c4mpus.com`, `cognitivedge.tech`, `blog`,
+  `google search`, `wikipedia`, `stackoverflow`, `docs`, `github`, …) → glasses
+  and laptop.
+- **Fun sites** (default includes `youtube`, `instagram`, `facebook`,
+  `whatsapp`, `reddit`, `netflix`, `tiktok`, …) → playful behaviour.
+
+Anything unrecognised counts as studying.
+
+> GNOME only exposes the **window title**, not the URL — there is no API for a
+> browser's address bar. Matching is therefore against words that appear in the
+> page title (the browser's own `" - Brave"` style suffix is stripped first, so
+> a keyword like `google` doesn't match every Chrome window). If a site's title
+> never mentions its name, add a word that does appear in it.
+
+### Getting ignored
+
+If you leave the computer alone, the pet eventually sulks: it pulls an annoyed
+face and huffs at you, then perks up when you come back. Powered by Mutter's
+own idle monitor, so it's real "no input at all" idleness. Patience is
+configurable (default 15 minutes) under **Preferences → Attention**.
 
 While you're **coding**, the mood depends on how long the session has run:
 excited when you sit down, happy/wagging early on, the occasional grumpy spell,
@@ -296,7 +327,7 @@ desktop-dog@custom.local/
 ├── stylesheet.css         # transparent host widget + effect label styling
 ├── schemas/
 │   └── org.gnome.shell.extensions.desktop-dog.gschema.xml
-├── assets/                # 14 dog poses + ball.svg
+├── assets/                # 18 dog poses + ball.svg + treat.svg
 ├── sounds/                # bark.wav / munch.wav / yawn.wav
 ├── tools/gen_dog.py       # sprite generator (dev only; not required at runtime)
 ├── tools/gen_sounds.py    # sound generator (dev only)

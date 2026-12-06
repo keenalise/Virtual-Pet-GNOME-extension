@@ -123,6 +123,31 @@
       <description>Keep the pet visible on top of fullscreen windows (videos, games).</description>
     </key>
 
+    <key name="idle-irritation" type="b">
+      <default>true</default>
+      <summary>Get irritated when ignored</summary>
+      <description>Sulk and look annoyed after the computer has been idle for a while.</description>
+    </key>
+
+    <key name="idle-minutes" type="i">
+      <range min="1" max="180"/>
+      <default>15</default>
+      <summary>Minutes before getting irritated</summary>
+      <description>How long the computer must be idle before the pet starts sulking.</description>
+    </key>
+
+    <key name="study-sites" type="as">
+      <default>['c4mpus.com','cognitivedge.tech','blog','google search','wikipedia','stack overflow','stackoverflow','documentation','docs','scholar','coursera','udemy','khan academy','tutorial','w3schools','geeksforgeeks','mdn','github','arxiv','notion','overleaf']</default>
+      <summary>Study-site keywords</summary>
+      <description>If the browser window title contains one of these, the pet studies.</description>
+    </key>
+
+    <key name="fun-sites" type="as">
+      <default>['youtube','instagram','facebook','whatsapp','reddit','netflix','tiktok','twitch','9gag','pinterest','discord','telegram','prime video','disney','hotstar','memes']</default>
+      <summary>Fun-site keywords</summary>
+      <description>If the browser window title contains one of these, the pet plays around instead.</description>
+    </key>
+
     <key name="reset-position" type="b">
       <default>false</default>
       <summary>Reset-position trigger</summary>
