@@ -25,7 +25,7 @@ def _env(n, attack, release):
     return out
 
 
-def _write(path, samples, peak=0.45):
+def _write(path, samples, peak=0.88):
     hi = max(1e-9, max(abs(s) for s in samples))
     scale = peak / hi
     frames = b''.join(
@@ -39,23 +39,29 @@ def _write(path, samples, peak=0.45):
     print('wrote', path, f'({len(samples)/SR:.2f}s)')
 
 
-def bark():
-    """Short cartoon yip: harmonic stack gliding down + a touch of noise."""
-    dur = 0.17
+def _yip(f_hi, f_lo, dur):
     n = int(dur * SR)
-    env = _env(n, 0.006, 0.09)
+    env = _env(n, 0.005, dur * 0.55)
     out = []
     phase = 0.0
     for i in range(n):
         t = i / n
-        f0 = 500 * (1 - t) + 290 * t          # pitch drop
+        f0 = f_hi * (1 - t) + f_lo * t        # pitch drop
         phase += 2 * math.pi * f0 / SR
         v = 0.0
-        for h in range(1, 7):
-            v += math.sin(phase * h) / (h * 1.5)
-        v += (random.random() * 2 - 1) * 0.18 * (1 - t)
+        for h in range(1, 8):
+            v += math.sin(phase * h) / (h * 1.25)
+        v += (random.random() * 2 - 1) * 0.22 * (1 - t)
         out.append(v * env[i])
     return out
+
+
+def bark():
+    """Two-syllable cartoon bark - short, bright and clearly audible."""
+    a = _yip(560, 300, 0.15)
+    gap = [0.0] * int(0.055 * SR)
+    b = _yip(500, 250, 0.18)
+    return a + gap + b
 
 
 def munch():

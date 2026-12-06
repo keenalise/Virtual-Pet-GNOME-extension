@@ -31,6 +31,11 @@ BALLHI = '#f4b6b6' # ball highlight
 HPBAND = '#4a4a55'  # headphone band
 HPCUP  = '#35353f'  # headphone ear cup
 HPACC  = '#8fd3e8'  # headphone accent
+GLASS  = '#4a4a55'  # spectacle rims
+LENS   = '#eaf4fb'  # pale glass
+LIDTOP = '#5d6775'  # laptop lid (back of the screen)
+LIDIN  = '#78859a'  # laptop lid highlight
+LIDKEY = '#9aa7b8'  # laptop base / keyboard edge
 
 
 def new_grid():
@@ -129,6 +134,9 @@ def draw_eyes(g, mode):
             ellipse(g, cx, 14, 1.6, 1.5, EYE)
             rect(g, cx - 2, 12, cx + 2, 12, FUR)  # heavy upper lid
             put(g, cx + 1, 14, GLINT)
+        elif mode == 'study':                     # small eyes behind lenses
+            ellipse(g, cx, 13, 1.1, 1.35, EYE)
+            put(g, cx - 1, 12, GLINT)
         elif mode == 'excited':                   # big sparkly eyes
             ellipse(g, cx, 13, 2.1, 2.4, EYE)
             put(g, cx - 1, 12, GLINT)
@@ -200,6 +208,34 @@ def draw_headphones(g):
     for cx in (6.5, 25.5):
         ellipse(g, cx, 14, 2.4, 3.1, HPCUP)
         ellipse(g, cx, 14, 1.1, 1.7, HPACC)
+
+
+def draw_glasses(g):
+    """Pale lenses with a thin rim; the eyes are drawn on top afterwards."""
+    for cx in (12, 20):
+        ellipse(g, cx, 13, 2.7, 2.7, LENS)
+    for cx in (12, 20):
+        for y in range(9, 18):
+            for x in range(W):
+                d = (x + 0.5 - cx) ** 2 + (y + 0.5 - 13) ** 2
+                if 2.45 ** 2 <= d <= 3.05 ** 2:
+                    put(g, x, y, GLASS)
+    for x in (15, 16, 17):           # bridge across the nose
+        put(g, x, 12, GLASS)
+
+
+def draw_laptop(g):
+    """An open laptop resting on the pet's lap (we see the back of the lid)."""
+    eg = new_grid()
+    rect(eg, 11, 23, 21, 28, LIDTOP)         # lid, seen from behind
+    rect(eg, 12, 24, 20, 27, LIDIN)
+    ellipse(eg, 16, 26, 1.2, 1.2, LIDTOP)    # little logo
+    rect(eg, 10, 29, 22, 30, LIDKEY)         # base / keyboard edge
+    outline(eg)
+    for y in range(H):
+        for x in range(W):
+            if eg[y][x] is not None:
+                g[y][x] = eg[y][x]
 
 
 def build_ball():
@@ -282,8 +318,12 @@ def build(pose):
     ellipse(g, 9, 16, cr, cr * 0.75, PINK)
     ellipse(g, 23, 16, cr, cr * 0.75, PINK)
 
+    if pose.get('glasses'):
+        draw_glasses(g)
     draw_eyes(g, eyes)
     draw_mouth(g, mouth)
+    if pose.get('laptop'):
+        draw_laptop(g)
     draw_extra(g, extra)
 
     outline(g)
@@ -306,6 +346,9 @@ POSES = {
     # music + feeding
     'dog-vibing':  dict(eyes='happy', mouth='open',  tail='up', headphones=True),
     'dog-chew':    dict(eyes='happy', mouth='tiny',  tail='up', cheeks='big'),
+    # studying / reading
+    'dog-reading': dict(eyes='study', mouth='smile', tail='side',
+                        glasses=True, laptop=True),
 }
 
 
