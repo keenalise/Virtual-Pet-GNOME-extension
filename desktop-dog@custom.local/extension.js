@@ -83,6 +83,7 @@ class DogManager {
         this._gaitTimer = 0;
         this._vibing = false;
         this._studying = false;
+        this._coding = false;
         this._annoyed = false;
         this._titleId = 0;
         this._titleWindow = null;
@@ -114,7 +115,7 @@ class DogManager {
         this._poseIcons = {};
         for (const pose of ['dog-idle', 'dog-blink', 'dog-wag', 'dog-happy',
             'dog-petted', 'dog-eating', 'dog-playing', 'dog-sleep',
-            'dog-angry', 'dog-sad', 'dog-excited', 'dog-vibing', 'dog-chew', 'dog-reading',
+            'dog-angry', 'dog-sad', 'dog-excited', 'dog-vibing', 'dog-chew', 'dog-reading', 'dog-coding',
             'dog-kick', 'dog-run', 'dog-stand', 'dog-annoyed']) {
             const poseIcon = new St.Icon({
                 gicon: this._gicon(pose),
@@ -501,6 +502,7 @@ class DogManager {
             this._clearMoodTimer();
             this._stopVibing(false);
             this._stopStudying(false);
+            this._stopCoding(false);
             this._stopBreathing();
             this._container.hide();
         }
@@ -521,6 +523,7 @@ class DogManager {
             this._clearMoodTimer();
             this._stopVibing(false);
             this._stopStudying(false);
+            this._stopCoding(false);
             this._stopBreathing();
             return;
         }
@@ -537,7 +540,8 @@ class DogManager {
         if (!this._animationsOn() || !this._settings.get_boolean('idle-breathing'))
             return;
         if (this._state !== 'idle' && this._state !== 'sleeping' &&
-            this._state !== 'studying' && this._state !== 'sulking')
+            this._state !== 'studying' && this._state !== 'sulking' &&
+            this._state !== 'coding')
             return;
         const slow = this._state === 'sleeping';
         this._icon.set_pivot_point(0.5, 1.0);
@@ -641,6 +645,7 @@ class DogManager {
         this._hideTreat();
         this._stopVibing(false);
         this._stopStudying(false);
+        this._stopCoding(false);
         this._resetIconTransforms();
         if (this._settings.get_boolean('is-sleeping')) {
             this._state = 'sleeping';
@@ -659,6 +664,10 @@ class DogManager {
         }
         if (this._shouldStudy()) {
             this._startStudying();
+            return;
+        }
+        if (this._shouldCode()) {
+            this._startCoding();
             return;
         }
         this._state = 'idle';
@@ -683,6 +692,7 @@ class DogManager {
         this._stopSleepZ();
         this._stopVibing(false);
         this._stopStudying(false);
+        this._stopCoding(false);
         this._stopBreathing();
         this._resetIconTransforms();
         this._state = state;
@@ -1401,6 +1411,7 @@ class DogManager {
         this._clearMoodTimer();
         this._stopVibing(false);
         this._stopStudying(false);
+        this._stopCoding(false);
         this._stopRunGait();
     }
 
@@ -1414,6 +1425,7 @@ class DogManager {
             if (this._state !== 'sulking') {
                 this._stopVibing(false);
                 this._stopStudying(false);
+                this._stopCoding(false);
                 this._startSulking();
             }
             return;
@@ -1430,7 +1442,16 @@ class DogManager {
         if (this._shouldStudy()) {
             if (!this._studying) {
                 this._stopVibing(false);
+                this._stopCoding(false);
                 this._startStudying();
+            }
+            return;
+        }
+        if (this._shouldCode()) {
+            if (!this._coding) {
+                this._stopVibing(false);
+                this._stopStudying(false);
+                this._startCoding();
             }
             return;
         }
@@ -1438,6 +1459,8 @@ class DogManager {
             this._stopVibing(true);
         else if (this._studying)
             this._stopStudying(true);
+        else if (this._coding)
+            this._stopCoding(true);
     }
 
     // --- studying (reading a page or document) ---
@@ -1480,6 +1503,35 @@ class DogManager {
         if (!this._animationsOn() || this._settings.get_boolean('is-sleeping'))
             return false;
         return this._activity === 'reading';
+    }
+
+    _shouldCode() {
+        if (this._destroyed || !this._appsOn())
+            return false;
+        if (!this._animationsOn() || this._settings.get_boolean('is-sleeping'))
+            return false;
+        return this._activity === 'coding';
+    }
+
+    _startCoding() {
+        if (this._destroyed || this._coding || !this._icon)
+            return;
+        this._coding = true;
+        this._state = 'coding';
+        this._clearIdleTimer();
+        this._stopSleepZ();
+        this._resetIconTransforms();
+        this._setIcon('dog-coding');
+        this._startBreathing();
+    }
+
+    _stopCoding(goRest = true) {
+        const wasCoding = this._coding;
+        this._coding = false;
+        if (wasCoding && this._state === 'coding')
+            this._state = 'idle';
+        if (wasCoding && goRest)
+            this._rest();
     }
 
     // --- music (MPRIS over D-Bus) ---
@@ -1809,7 +1861,9 @@ class DogManager {
     }
 
     _doMoodBeat() {
-        if (this._destroyed || !this._appsOn() || this._state !== 'idle')
+        if (this._destroyed || !this._appsOn())
+            return;
+        if (this._state !== 'idle' && this._state !== 'coding')
             return;
         if (this._settings.get_boolean('is-sleeping'))
             return;
@@ -2032,15 +2086,22 @@ class DogManager {
             const dy = y - this._drag.sy;
             if (!this._drag.moved && Math.hypot(dx, dy) > DRAG_THRESHOLD) {
                 this._drag.moved = true;
+                // Moving the pet is NOT an interaction: no pose change and no
+                // reaction. Only the in-place motion is stilled so the sprite
+                // doesn't jitter under the cursor; the pose is left exactly as
+                // it was and re-evaluated when you drop it.
                 this._cancelTransient();
+                this._hideBall();
+                this._hideTreat();
+                this._stopRunGait();
                 this._clearIdleTimer();
-                this._stopSleepZ();
-                this._stopVibing(false);
                 this._stopBreathing();
-                this._resetIconTransforms();
-                // a little "picked up" look (don't wake a sleeping dog)
-                this._setIcon(this._settings.get_boolean('is-sleeping')
-                    ? 'dog-sleep' : 'dog-happy');
+                this._icon.remove_all_transitions();
+                this._icon.scale_x = 1;
+                this._icon.scale_y = 1;
+                this._icon.translation_x = 0;
+                this._icon.translation_y = 0;
+                this._icon.rotation_angle_z = 0;
             }
             if (this._drag.moved) {
                 const [nx, ny] = this._clamp(this._drag.ox + dx, this._drag.oy + dy);

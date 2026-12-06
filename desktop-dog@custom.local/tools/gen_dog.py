@@ -36,6 +36,9 @@ LENS   = '#eaf4fb'  # pale glass
 LIDTOP = '#5d6775'  # laptop lid (back of the screen)
 LIDIN  = '#78859a'  # laptop lid highlight
 LIDKEY = '#9aa7b8'  # laptop base / keyboard edge
+BOOKCV = '#b5553f'  # book cover
+BOOKPG = '#fff7ec'  # book pages
+BOOKLN = '#c9b9a6'  # lines of text
 
 
 def new_grid():
@@ -199,36 +202,36 @@ def draw_tail(g, pose):
 
 def draw_standing(g, legs):
     """Upright, man-like body: torso, arms, two legs."""
-    ellipse(g, 16, 19, 4.4, 5.2, FUR)            # torso
-    ellipse(g, 16, 20, 2.5, 3.8, LGT)            # chest/belly
+    ellipse(g, 16, 22, 4.6, 4.3, FUR)            # torso
+    ellipse(g, 16, 23, 2.7, 3.1, LGT)            # chest/belly
 
     if legs == 'kick':                           # one leg swung forward
-        ellipse(g, 10, 19, 1.7, 2.6, FUR)        # trailing arm
-        ellipse(g, 22, 16, 1.7, 2.3, FUR)        # arm up for balance
-        rect(g, 13, 23, 15, 28, FUR)             # planted leg
-        ellipse(g, 14, 29, 2.1, 1.3, LGT)
-        for x in (18, 20, 22, 24):               # extended leg
-            circle(g, x, 25, 1.7, FUR)
-        ellipse(g, 26, 25, 2.2, 1.5, LGT)        # kicking foot
+        ellipse(g, 10, 22, 1.7, 2.3, FUR)        # trailing arm
+        ellipse(g, 22, 19, 1.7, 2.1, FUR)        # arm up for balance
+        rect(g, 13, 25, 15, 29, FUR)             # planted leg
+        ellipse(g, 14, 30, 2.1, 1.3, LGT)
+        for x in (19, 21, 23):                   # extended leg
+            circle(g, x, 27, 1.7, FUR)
+        ellipse(g, 25, 27, 2.1, 1.4, LGT)        # kicking foot
     elif legs == 'run':                          # mid-stride
-        ellipse(g, 10, 16, 1.7, 2.4, FUR)
-        ellipse(g, 22, 21, 1.7, 2.4, FUR)
-        for (x, y) in ((14, 24), (12, 27)):      # trailing leg
-            circle(g, x, y, 1.8, FUR)
-        ellipse(g, 11, 29, 2.1, 1.3, LGT)
-        for (x, y) in ((19, 24), (21, 27)):      # leading leg
-            circle(g, x, y, 1.8, FUR)
-        ellipse(g, 22, 29, 2.1, 1.3, LGT)
+        ellipse(g, 10, 19, 1.7, 2.2, FUR)
+        ellipse(g, 22, 23, 1.7, 2.2, FUR)
+        for (x, y) in ((14, 26), (12, 28)):      # trailing leg
+            circle(g, x, y, 1.7, FUR)
+        ellipse(g, 11, 30, 2.1, 1.3, LGT)
+        for (x, y) in ((19, 26), (21, 28)):      # leading leg
+            circle(g, x, y, 1.7, FUR)
+        ellipse(g, 22, 30, 2.1, 1.3, LGT)
     else:                                        # plain stand
-        ellipse(g, 10, 19, 1.7, 2.6, FUR)
-        ellipse(g, 22, 19, 1.7, 2.6, FUR)
-        rect(g, 13, 23, 15, 28, FUR)
-        rect(g, 17, 23, 19, 28, FUR)
-        ellipse(g, 14, 29, 2.1, 1.3, LGT)
-        ellipse(g, 18, 29, 2.1, 1.3, LGT)
+        ellipse(g, 10, 22, 1.7, 2.3, FUR)
+        ellipse(g, 22, 22, 1.7, 2.3, FUR)
+        rect(g, 13, 25, 15, 29, FUR)
+        rect(g, 17, 25, 19, 29, FUR)
+        ellipse(g, 14, 30, 2.1, 1.3, LGT)
+        ellipse(g, 18, 30, 2.1, 1.3, LGT)
 
-    rect(g, 12, 14, 20, 15, COL)                 # collar at the neck
-    ellipse(g, 16, 16, 1.2, 1.2, TAG)
+    rect(g, 12, 18, 20, 19, COL)                 # collar at the neck
+    ellipse(g, 16, 20, 1.2, 1.2, TAG)
 
 
 def build_treat():
@@ -277,6 +280,23 @@ def draw_laptop(g):
     rect(eg, 12, 24, 20, 27, LIDIN)
     ellipse(eg, 16, 26, 1.2, 1.2, LIDTOP)    # little logo
     rect(eg, 10, 29, 22, 30, LIDKEY)         # base / keyboard edge
+    outline(eg)
+    for y in range(H):
+        for x in range(W):
+            if eg[y][x] is not None:
+                g[y][x] = eg[y][x]
+
+
+def draw_book(g):
+    """An open book held up in front of the pet."""
+    eg = new_grid()
+    rect(eg, 8, 21, 24, 29, BOOKCV)          # cover, seen edge-on
+    rect(eg, 9, 22, 15, 28, BOOKPG)          # left page
+    rect(eg, 17, 22, 23, 28, BOOKPG)         # right page
+    rect(eg, 16, 21, 16, 29, BOOKCV)         # spine
+    for y in (24, 26):                       # lines of text
+        rect(eg, 10, y, 14, y, BOOKLN)
+        rect(eg, 18, y, 22, y, BOOKLN)
     outline(eg)
     for y in range(H):
         for x in range(W):
@@ -388,12 +408,14 @@ def build(pose):
 
     # head (optionally shrunk + raised for the upright poses)
     if pose.get('body') == 'stand':
-        blit(g, draw_head(pose), scale=0.68, cy_dst=7)
+        blit(g, draw_head(pose), scale=0.90, cy_dst=10)
     else:
         draw_head(pose, g)
 
     if pose.get('laptop'):
         draw_laptop(g)
+    if pose.get('book'):
+        draw_book(g)
     draw_extra(g, extra)
 
     outline(g)
@@ -417,8 +439,9 @@ POSES = {
     'dog-vibing':  dict(eyes='happy', mouth='open',  tail='up', headphones=True),
     'dog-chew':    dict(eyes='happy', mouth='tiny',  tail='up', cheeks='big'),
     # studying / reading
-    'dog-reading': dict(eyes='study', mouth='smile', tail='side',
+    'dog-coding':  dict(eyes='study', mouth='smile', tail='side',
                         glasses=True, laptop=True),
+    'dog-reading': dict(eyes='down', mouth='smile', tail='side', book=True),
     # upright action poses (kicking the ball, chasing it)
     'dog-kick':    dict(eyes='excited', mouth='open', tail='up',
                         body='stand', legs='kick'),

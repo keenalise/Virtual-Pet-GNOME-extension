@@ -8,8 +8,8 @@
   "session-modes": [
     "user"
   ],
-  "version": 6,
-  "version-name": "1.4.0",
+  "version": 7,
+  "version-name": "1.5.0",
   "settings-schema": "org.gnome.shell.extensions.desktop-dog",
   "gettext-domain": "desktop-dog",
   "url": "https://example.com/desktop-dog"
