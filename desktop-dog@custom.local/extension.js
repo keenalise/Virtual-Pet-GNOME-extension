@@ -19,6 +19,7 @@ import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
+import Shell from 'gi://Shell';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
@@ -28,6 +29,7 @@ import {Extension, gettext as _} from 'resource:///org/gnome/shell/extensions/ex
 const DRAG_THRESHOLD = 6;        // px of movement before a press becomes a drag
 const DOUBLE_CLICK_MS = 260;     // single-click reaction waits this long for a 2nd click
 const MARGIN = 24;               // gap from the work-area edge for default placement
+const CODING_GAP_MS = 5 * 60 * 1000; // detour longer than this starts a new session
 
 class DogManager {
     constructor(extension) {
@@ -44,11 +46,28 @@ class DogManager {
         this._idleTimer = 0;
         this._transientTimer = 0;
         this._singleClickTimer = 0;
+        this._lastClickTime = 0;
         this._sleepZTimer = 0;
         this._grab = null;
         this._dragEventId = 0;
         this._drag = null;
         this._soundCtx = undefined;
+        this._destroyed = false;
+
+        // --- activity awareness ---
+        this._musicPlaying = false;
+        this._mprisPropsSubId = 0;
+        this._nameOwnerSubId = 0;
+        this._mprisRescanTimer = 0;
+        this._focusAppId = 0;
+        this._activity = 'other';
+        this._activitySince = 0;
+        this._codingSince = 0;
+        this._lastCodingSeen = 0;
+        this._greeted = false;
+        this._moodTimer = 0;
+        this._noteTimer = 0;
+        this._vibing = false;
     }
 
     // ---- lifecycle -------------------------------------------------------
@@ -68,7 +87,8 @@ class DogManager {
         // single icon forever leaks closure notifiers (GLib warning).
         this._poseIcons = {};
         for (const pose of ['dog-idle', 'dog-blink', 'dog-wag', 'dog-happy',
-            'dog-petted', 'dog-eating', 'dog-playing', 'dog-sleep']) {
+            'dog-petted', 'dog-eating', 'dog-playing', 'dog-sleep',
+            'dog-angry', 'dog-sad', 'dog-excited']) {
             const poseIcon = new St.Icon({
                 gicon: this._gicon(pose),
                 icon_size: size,
@@ -90,6 +110,16 @@ class DogManager {
         this._fx.set_pivot_point(0.5, 0.5);
         this._fx.visible = false;
 
+        // name tag, shown while the pointer is over the pet
+        this._nameplate = new St.Label({
+            style_class: 'desktop-dog-nameplate',
+            text: this._petName(),
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.END,
+            x_expand: true,
+        });
+        this._nameplate.visible = false;
+
         this._container = new St.Widget({
             reactive: true,
             track_hover: true,
@@ -99,11 +129,19 @@ class DogManager {
         this._container.set_size(size, size);
         this._container.add_child(this._icon);
         this._container.add_child(this._fx);
+        this._container.add_child(this._nameplate);
 
         this._pressId = this._container.connect('button-press-event',
             this._onPress.bind(this));
+        this._hoverId = this._container.connect('notify::hover',
+            () => this._syncNameplate());
 
         this._createMenu();
+
+        // Enabling the extension must always show the pet: never start in an
+        // invisible state the user can only escape from a terminal.
+        if (!this._settings.get_boolean('show-dog'))
+            this._settings.set_boolean('show-dog', true);
 
         // place the dog
         let x = this._settings.get_int('pos-x');
@@ -129,6 +167,13 @@ class DogManager {
                 this._settings.set_boolean('reset-position', false);
             }
         });
+        watch('pet-name', () => {
+            this._syncNameplate();
+            this._updateMenuLabels();
+        });
+        watch('activity-reactions', () => this._applyActivitySettings());
+        watch('react-to-music', () => this._applyActivitySettings());
+        watch('react-to-apps', () => this._applyActivitySettings());
 
         this._monitorsId = Main.layoutManager.connect('monitors-changed',
             () => this._onMonitorsChanged());
@@ -138,9 +183,16 @@ class DogManager {
             this._enterSleep(false);
         else
             this._rest();
+
+        this._applyActivitySettings();
     }
 
     destroy() {
+        this._destroyed = true;
+
+        // activity awareness
+        this._stopActivityEngine();
+
         // timers
         this._clearIdleTimer();
         this._cancelTransient();
@@ -168,6 +220,10 @@ class DogManager {
             this._container.disconnect(this._pressId);
             this._pressId = 0;
         }
+        if (this._hoverId && this._container) {
+            this._container.disconnect(this._hoverId);
+            this._hoverId = 0;
+        }
 
         // menu
         if (this._menu) {
@@ -191,6 +247,7 @@ class DogManager {
         this._icon = null;
         this._poseIcons = null;
         this._fx = null;
+        this._nameplate = null;
         this._soundCtx = undefined;
         this._settings = null;
     }
@@ -233,16 +290,6 @@ class DogManager {
 
     // ---- positioning -----------------------------------------------------
 
-    _workArea(x, y) {
-        const size = this._size();
-        const cx = x + size / 2, cy = y + size / 2;
-        let mon = Main.layoutManager.monitors.find(m =>
-            cx >= m.x && cx < m.x + m.width && cy >= m.y && cy < m.y + m.height);
-        if (!mon)
-            mon = Main.layoutManager.primaryMonitor;
-        return Main.layoutManager.getWorkAreaForMonitor(mon.index);
-    }
-
     _defaultPosition() {
         const size = this._size();
         const idx = Main.layoutManager.primaryIndex;
@@ -265,11 +312,24 @@ class DogManager {
         return [Math.round(x), Math.round(y)];
     }
 
+    // Clamp to the union of every monitor so the pet can be dropped anywhere
+    // on screen (including over the top bar), while never going fully off-screen.
     _clamp(x, y) {
         const size = this._size();
-        const wa = this._workArea(x, y);
-        const nx = Math.max(wa.x, Math.min(wa.x + wa.width - size, x));
-        const ny = Math.max(wa.y, Math.min(wa.y + wa.height - size, y));
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const m of Main.layoutManager.monitors) {
+            minX = Math.min(minX, m.x);
+            minY = Math.min(minY, m.y);
+            maxX = Math.max(maxX, m.x + m.width);
+            maxY = Math.max(maxY, m.y + m.height);
+        }
+        if (!isFinite(minX)) {
+            const pm = Main.layoutManager.primaryMonitor;
+            minX = pm.x; minY = pm.y;
+            maxX = pm.x + pm.width; maxY = pm.y + pm.height;
+        }
+        const nx = Math.max(minX, Math.min(maxX - size, x));
+        const ny = Math.max(minY, Math.min(maxY - size, y));
         return [Math.round(nx), Math.round(ny)];
     }
 
@@ -325,6 +385,8 @@ class DogManager {
             this._applyAnimationSettings();
         } else {
             this._clearIdleTimer();
+            this._clearMoodTimer();
+            this._stopVibing(false);
             this._stopBreathing();
             this._container.hide();
         }
@@ -342,8 +404,13 @@ class DogManager {
             this._clearIdleTimer();
         if (!this._animationsOn()) {
             this._clearIdleTimer();
+            this._clearMoodTimer();
+            this._stopVibing(false);
             this._stopBreathing();
+            return;
         }
+        this._scheduleMoodBeat();
+        this._syncActivityState();
     }
 
     _startBreathing() {
@@ -452,18 +519,23 @@ class DogManager {
 
     _rest() {
         this._cancelTransient();
+        this._stopVibing(false);
         this._resetIconTransforms();
         if (this._settings.get_boolean('is-sleeping')) {
             this._state = 'sleeping';
             this._setIcon('dog-sleep');
             this._startBreathing();
             this._startSleepZ();
-        } else {
-            this._state = 'idle';
-            this._setIcon('dog-idle');
-            this._startBreathing();
-            this._scheduleIdle();
+            return;
         }
+        if (this._shouldVibe()) {
+            this._startVibing();
+            return;
+        }
+        this._state = 'idle';
+        this._setIcon('dog-idle');
+        this._startBreathing();
+        this._scheduleIdle();
     }
 
     _cancelTransient() {
@@ -478,6 +550,7 @@ class DogManager {
         this._cancelTransient();
         this._clearIdleTimer();
         this._stopSleepZ();
+        this._stopVibing(false);
         this._stopBreathing();
         this._resetIconTransforms();
         this._state = state;
@@ -554,11 +627,8 @@ class DogManager {
     }
 
     _reactPlay() {
-        if (this._singleClickTimer) {
-            GLib.Source.remove(this._singleClickTimer);
-            this._timeouts.delete(this._singleClickTimer);
-            this._singleClickTimer = 0;
-        }
+        this._clearSingleClickTimer();
+        this._lastClickTime = 0;
         this._wake();
         this._enterTransient('playing', 'dog-playing', 2200);
         this._hopTwice();
@@ -744,6 +814,432 @@ class DogManager {
         }
     }
 
+    // ---- activity awareness (music + focused app) ------------------------
+    //
+    // Opt-in. Two independent signals, both event-driven (no polling):
+    //   * music  - any MPRIS player reporting PlaybackStatus == "Playing"
+    //   * apps   - the focused application, via Shell.WindowTracker
+    // Music makes the pet bob along; the focused app drives occasional
+    // "mood beats" (a brief emotion, then back to idle).
+
+    _activityOn() {
+        return !this._destroyed && !!this._settings &&
+            this._settings.get_boolean('activity-reactions');
+    }
+
+    _musicOn() {
+        return this._activityOn() && this._settings.get_boolean('react-to-music');
+    }
+
+    _appsOn() {
+        return this._activityOn() && this._settings.get_boolean('react-to-apps');
+    }
+
+    _applyActivitySettings() {
+        if (this._destroyed)
+            return;
+        this._stopActivityEngine();
+        if (this._activityOn())
+            this._startActivityEngine();
+        // settle into whichever resting state now applies
+        if (this._state !== 'sleeping' && !this._transientTimer && !this._drag)
+            this._rest();
+    }
+
+    _startActivityEngine() {
+        if (this._musicOn())
+            this._startMusicWatch();
+        if (this._appsOn()) {
+            this._startFocusWatch();
+            this._scheduleMoodBeat();
+        }
+    }
+
+    _stopActivityEngine() {
+        this._stopMusicWatch();
+        this._stopFocusWatch();
+        this._clearMoodTimer();
+        this._stopVibing(false);
+    }
+
+    _syncActivityState() {
+        if (this._destroyed || !this._container || !this._container.visible)
+            return;
+        // never interrupt sleep, an explicit reaction, or a drag
+        if (this._state === 'sleeping' || this._drag || this._transientTimer)
+            return;
+        if (this._shouldVibe()) {
+            if (!this._vibing)
+                this._startVibing();
+        } else if (this._vibing) {
+            this._stopVibing(true);
+        }
+    }
+
+    _shouldVibe() {
+        return !this._destroyed && this._musicOn() && this._musicPlaying &&
+            this._animationsOn() && !this._settings.get_boolean('is-sleeping');
+    }
+
+    // --- music (MPRIS over D-Bus) ---
+
+    _startMusicWatch() {
+        if (this._mprisPropsSubId)
+            return;
+        const bus = Gio.DBus.session;
+        this._mprisPropsSubId = bus.signal_subscribe(
+            null, 'org.freedesktop.DBus.Properties', 'PropertiesChanged',
+            '/org/mpris/MediaPlayer2', null, Gio.DBusSignalFlags.NONE,
+            () => this._scheduleMprisRescan());
+        this._nameOwnerSubId = bus.signal_subscribe(
+            'org.freedesktop.DBus', 'org.freedesktop.DBus', 'NameOwnerChanged',
+            '/org/freedesktop/DBus', null, Gio.DBusSignalFlags.NONE,
+            (conn, sender, path, iface, signal, params) => {
+                const name = params.deepUnpack()[0];
+                if (typeof name === 'string' &&
+                    name.startsWith('org.mpris.MediaPlayer2.'))
+                    this._scheduleMprisRescan();
+            });
+        this._rescanMpris();
+    }
+
+    _stopMusicWatch() {
+        const bus = Gio.DBus.session;
+        if (this._mprisPropsSubId) {
+            bus.signal_unsubscribe(this._mprisPropsSubId);
+            this._mprisPropsSubId = 0;
+        }
+        if (this._nameOwnerSubId) {
+            bus.signal_unsubscribe(this._nameOwnerSubId);
+            this._nameOwnerSubId = 0;
+        }
+        if (this._mprisRescanTimer) {
+            GLib.Source.remove(this._mprisRescanTimer);
+            this._mprisRescanTimer = 0;
+        }
+        this._musicPlaying = false;
+    }
+
+    _scheduleMprisRescan() {
+        if (this._destroyed || this._mprisRescanTimer)
+            return;
+        this._mprisRescanTimer = GLib.timeout_add(
+            GLib.PRIORITY_DEFAULT_IDLE, 400, () => {
+                this._mprisRescanTimer = 0;
+                this._rescanMpris();
+                return GLib.SOURCE_REMOVE;
+            });
+    }
+
+    _rescanMpris() {
+        if (this._destroyed || !this._musicOn())
+            return;
+        const bus = Gio.DBus.session;
+        bus.call('org.freedesktop.DBus', '/org/freedesktop/DBus',
+            'org.freedesktop.DBus', 'ListNames', null,
+            new GLib.VariantType('(as)'), Gio.DBusCallFlags.NONE, 2000, null,
+            (src, res) => {
+                if (this._destroyed)
+                    return;
+                let names;
+                try {
+                    names = bus.call_finish(res).deepUnpack()[0];
+                } catch (_e) {
+                    return;
+                }
+                const players = names.filter(n =>
+                    n.startsWith('org.mpris.MediaPlayer2.'));
+                if (players.length === 0) {
+                    this._setMusicPlaying(false);
+                    return;
+                }
+                let pending = players.length;
+                let anyPlaying = false;
+                for (const player of players) {
+                    bus.call(player, '/org/mpris/MediaPlayer2',
+                        'org.freedesktop.DBus.Properties', 'Get',
+                        new GLib.Variant('(ss)',
+                            ['org.mpris.MediaPlayer2.Player', 'PlaybackStatus']),
+                        new GLib.VariantType('(v)'), Gio.DBusCallFlags.NONE,
+                        1500, null,
+                        (src2, res2) => {
+                            if (this._destroyed)
+                                return;
+                            try {
+                                const status = bus.call_finish(res2)
+                                    .deepUnpack()[0].deepUnpack();
+                                if (status === 'Playing')
+                                    anyPlaying = true;
+                            } catch (_e) {
+                                // player vanished, or refused the call
+                            }
+                            pending -= 1;
+                            if (pending === 0)
+                                this._setMusicPlaying(anyPlaying);
+                        });
+                }
+            });
+    }
+
+    _setMusicPlaying(playing) {
+        if (this._musicPlaying === playing)
+            return;
+        this._musicPlaying = playing;
+        this._syncActivityState();
+    }
+
+    // --- vibing to music ---
+
+    _startVibing() {
+        if (this._destroyed || this._vibing || !this._icon)
+            return;
+        this._vibing = true;
+        this._state = 'vibing';
+        this._clearIdleTimer();
+        this._stopSleepZ();
+        this._stopBreathing();
+        this._resetIconTransforms();
+        this._setIcon('dog-happy');
+        if (!this._animationsOn())
+            return;
+        const lift = Math.max(3, Math.round(this._size() * 0.07));
+        this._icon.set_pivot_point(0.5, 1.0);
+        this._icon.translation_y = 0;
+        this._icon.rotation_angle_z = -4;
+        this._icon.ease_property('translation-y', -lift, {
+            duration: 420,
+            mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
+            repeatCount: -1,
+            autoReverse: true,
+        });
+        this._icon.ease_property('rotation-angle-z', 4, {
+            duration: 840,
+            mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
+            repeatCount: -1,
+            autoReverse: true,
+        });
+        this._startNoteTimer();
+    }
+
+    _stopVibing(goRest = true) {
+        this._stopNoteTimer();
+        const wasVibing = this._vibing;
+        this._vibing = false;
+        if (this._icon) {
+            this._icon.remove_transition('translation-y');
+            this._icon.remove_transition('rotation-angle-z');
+            this._icon.translation_y = 0;
+            this._icon.rotation_angle_z = 0;
+        }
+        if (wasVibing && this._state === 'vibing')
+            this._state = 'idle';
+        if (wasVibing && goRest)
+            this._rest();
+    }
+
+    _startNoteTimer() {
+        this._stopNoteTimer();
+        this._noteTimer = GLib.timeout_add(
+            GLib.PRIORITY_DEFAULT_IDLE, 5200, () => {
+                if (this._destroyed || !this._vibing) {
+                    this._noteTimer = 0;
+                    return GLib.SOURCE_REMOVE;
+                }
+                this._popEffect('♪');
+                return GLib.SOURCE_CONTINUE;
+            });
+    }
+
+    _stopNoteTimer() {
+        if (this._noteTimer) {
+            GLib.Source.remove(this._noteTimer);
+            this._noteTimer = 0;
+        }
+    }
+
+    // --- focused application ---
+
+    _startFocusWatch() {
+        if (this._focusAppId)
+            return;
+        const tracker = Shell.WindowTracker.get_default();
+        this._focusAppId = tracker.connect('notify::focus-app',
+            () => this._onFocusChanged());
+        this._onFocusChanged();
+    }
+
+    _stopFocusWatch() {
+        if (this._focusAppId) {
+            Shell.WindowTracker.get_default().disconnect(this._focusAppId);
+            this._focusAppId = 0;
+        }
+    }
+
+    _onFocusChanged() {
+        if (this._destroyed)
+            return;
+        let appId = '';
+        try {
+            const app = Shell.WindowTracker.get_default().focus_app;
+            if (app)
+                appId = app.get_id() || '';
+        } catch (_e) {
+            // nothing focused
+        }
+        let wmClass = '';
+        const win = global.display.focus_window;
+        if (win)
+            wmClass = win.get_wm_class() || '';
+
+        const activity = this._classifyApp(appId, wmClass);
+        const now = GLib.get_monotonic_time() / 1000;
+        if (activity === 'coding') {
+            // one coding "session" survives brief detours to other apps
+            if (!this._codingSince ||
+                now - this._lastCodingSeen > CODING_GAP_MS)
+                this._codingSince = now;
+            this._lastCodingSeen = now;
+        }
+        if (activity !== this._activity) {
+            this._activity = activity;
+            this._activitySince = now;
+            this._greeted = false;
+        }
+    }
+
+    _classifyApp(appId, wmClass) {
+        const s = `${appId} ${wmClass}`.toLowerCase();
+        const has = (...keys) => keys.some(k => s.includes(k));
+        if (has('terminal', 'konsole', 'kitty', 'alacritty', 'tilix',
+            'terminator', 'wezterm', 'ptyxis', 'foot', 'xterm', 'guake'))
+            return 'coding';
+        if (has('code', 'vscodium', 'cursor', 'sublime', 'atom', 'jetbrains',
+            'intellij', 'pycharm', 'webstorm', 'clion', 'goland', 'phpstorm',
+            'rubymine', 'android-studio', 'emacs', 'vim', 'zed', 'lapce',
+            'geany', 'builder', 'netbeans', 'eclipse'))
+            return 'coding';
+        if (has('firefox', 'chrome', 'chromium', 'brave', 'vivaldi', 'opera',
+            'edge', 'epiphany'))
+            return 'browsing';
+        if (has('vlc', 'mpv', 'totem', 'celluloid', 'spotify', 'rhythmbox',
+            'clementine', 'audacious'))
+            return 'media';
+        if (has('gimp', 'inkscape', 'blender', 'krita', 'darktable'))
+            return 'creative';
+        return 'other';
+    }
+
+    // --- mood beats ---
+
+    _clearMoodTimer() {
+        if (this._moodTimer) {
+            GLib.Source.remove(this._moodTimer);
+            this._moodTimer = 0;
+        }
+    }
+
+    _scheduleMoodBeat() {
+        this._clearMoodTimer();
+        if (this._destroyed || !this._appsOn() || !this._animationsOn())
+            return;
+        if (!this._container || !this._container.visible)
+            return;
+        const freq = this._settings.get_int('animation-frequency'); // 0..100
+        const base = 150000 - (freq / 100) * 90000;   // 150s .. 60s
+        const delay = Math.round(base * (0.75 + Math.random() * 0.5));
+        this._moodTimer = GLib.timeout_add(
+            GLib.PRIORITY_DEFAULT_IDLE, delay, () => {
+                this._moodTimer = 0;
+                this._doMoodBeat();
+                this._scheduleMoodBeat();
+                return GLib.SOURCE_REMOVE;
+            });
+    }
+
+    _doMoodBeat() {
+        if (this._destroyed || !this._appsOn() || this._state !== 'idle')
+            return;
+        if (this._settings.get_boolean('is-sleeping'))
+            return;
+        const mood = this._pickMood();
+        if (!mood)
+            return;
+        this._enterTransient('mood', mood.pose, mood.duration);
+        if (mood.effect)
+            this._popEffect(mood.effect);
+        if (mood.motion === 'bounce')
+            this._bounce();
+        else if (mood.motion === 'shake')
+            this._shake();
+    }
+
+    _pickMood() {
+        const now = GLib.get_monotonic_time() / 1000;
+        const roll = Math.random();
+
+        if (this._activity === 'coding') {
+            this._lastCodingSeen = now;
+            const mins = this._codingSince ? (now - this._codingSince) / 60000 : 0;
+            if (!this._greeted) {              // just sat down to work
+                this._greeted = true;
+                return {pose: 'dog-excited', effect: '★', duration: 1800,
+                    motion: 'bounce'};
+            }
+            if (mins > 50) {                   // long haul: getting tired
+                return roll < 0.55
+                    ? {pose: 'dog-sad', effect: 'z', duration: 2200}
+                    : {pose: 'dog-happy', effect: '♥', duration: 1500,
+                        motion: 'bounce'};
+            }
+            if (mins > 25) {
+                if (roll < 0.30)
+                    return {pose: 'dog-sad', duration: 2000};
+                if (roll < 0.45)
+                    return {pose: 'dog-angry', duration: 1600, motion: 'shake'};
+                return {pose: 'dog-happy', effect: '♥', duration: 1500,
+                    motion: 'bounce'};
+            }
+            if (roll < 0.12)
+                return {pose: 'dog-angry', duration: 1500, motion: 'shake'};
+            if (roll < 0.40)
+                return {pose: 'dog-excited', effect: '★', duration: 1600,
+                    motion: 'bounce'};
+            return {pose: 'dog-wag', duration: 1500};
+        }
+
+        if (this._activity === 'browsing')
+            return roll < 0.5 ? {pose: 'dog-wag', duration: 1400} : null;
+        if (this._activity === 'creative')
+            return {pose: 'dog-excited', effect: '★', duration: 1500,
+                motion: 'bounce'};
+        return null;                            // stay calm for anything else
+    }
+
+    _shake() {
+        if (!this._animationsOn() || !this._icon)
+            return;
+        this._icon.set_pivot_point(0.5, 1.0);
+        this._icon.ease({
+            rotation_angle_z: -5,
+            duration: 70,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            onComplete: () => {
+                if (!this._icon)
+                    return;
+                this._icon.ease({
+                    rotation_angle_z: 5,
+                    duration: 110,
+                    mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
+                    onComplete: () => {
+                        if (!this._icon)
+                            return;
+                        this._icon.ease({rotation_angle_z: 0, duration: 90});
+                    },
+                });
+            },
+        });
+    }
+
     // ---- context menu ----------------------------------------------------
 
     _createMenu() {
@@ -754,8 +1250,12 @@ class DogManager {
         Main.uiGroup.add_child(this._menu.actor);
         this._menu.actor.hide();
 
-        this._menu.addAction(_('🐾  Pet the dog'), () => this._reactPet());
-        this._menu.addAction(_('🍖  Feed the dog'), () => this._reactFeed());
+        // header showing the pet's name
+        this._nameItem = new PopupMenu.PopupSeparatorMenuItem(this._petName());
+        this._menu.addMenuItem(this._nameItem);
+
+        this._petItem = this._menu.addAction(_('🐾  Pet'), () => this._reactPet());
+        this._feedItem = this._menu.addAction(_('🍖  Feed'), () => this._reactFeed());
         this._menu.addAction(_('🎾  Play'), () => this._reactPlay());
         this._sleepItem = this._menu.addAction(_('😴  Sleep'), () => this._toggleSleep());
 
@@ -770,21 +1270,62 @@ class DogManager {
             () => this._soundItem.setToggleState(
                 this._settings.get_boolean('enable-sound'))));
 
+        this._activityItem = new PopupMenu.PopupSwitchMenuItem(
+            _('🎧  React to my activity'),
+            this._settings.get_boolean('activity-reactions'));
+        this._activityItem.connect('toggled', (_item, state) =>
+            this._settings.set_boolean('activity-reactions', state));
+        this._menu.addMenuItem(this._activityItem);
+        this._settingsIds.push(this._settings.connect('changed::activity-reactions',
+            () => this._activityItem.setToggleState(
+                this._settings.get_boolean('activity-reactions'))));
+
         this._menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
         this._menu.addAction(_('📍  Reset position'), () => this._resetPosition());
-        this._menu.addAction(_('🙈  Hide dog'), () =>
-            this._settings.set_boolean('show-dog', false));
+        this._menu.addAction(_('🙈  Hide (turn extension off)'), () => this._hidePet());
         this._menu.addAction(_('⚙️  Preferences'), () => this._ext.openPreferences());
 
         this._updateMenuLabels();
     }
 
-    _updateMenuLabels() {
-        if (!this._sleepItem)
+    _petName() {
+        const name = (this._settings.get_string('pet-name') || '').trim();
+        return name || _('Buddy');
+    }
+
+    _syncNameplate() {
+        if (!this._nameplate || !this._container)
             return;
-        const sleeping = this._settings.get_boolean('is-sleeping');
-        this._sleepItem.label.text = sleeping ? _('🌞  Wake up') : _('😴  Sleep');
+        this._nameplate.text = this._petName();
+        this._nameplate.visible = this._container.hover;
+    }
+
+    _updateMenuLabels() {
+        const name = this._petName();
+        if (this._nameItem)
+            this._nameItem.label.text = `🐶  ${name}`;
+        if (this._petItem)
+            this._petItem.label.text = `🐾  ${_('Pet')} ${name}`;
+        if (this._feedItem)
+            this._feedItem.label.text = `🍖  ${_('Feed')} ${name}`;
+        if (this._sleepItem) {
+            const sleeping = this._settings.get_boolean('is-sleeping');
+            this._sleepItem.label.text = sleeping ? _('🌞  Wake up') : _('😴  Sleep');
+        }
+    }
+
+    // "Hide" turns the whole extension off, so the pet comes back the obvious
+    // way: flip the extension on again in Extensions / Extension Manager.
+    // Deferred to an idle so our own call stack unwinds before teardown.
+    _hidePet() {
+        const uuid = this._ext.uuid;
+        if (this._menu)
+            this._menu.close();
+        GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+            Main.extensionManager.disableExtension(uuid);
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     // ---- pointer input ---------------------------------------------------
@@ -807,7 +1348,6 @@ class DogManager {
                 ox: this._container.x,
                 oy: this._container.y,
                 moved: false,
-                click: event.get_click_count(),
             };
             this._grab = global.stage.grab(this._container);
             this._dragEventId = this._container.connect('event',
@@ -832,6 +1372,7 @@ class DogManager {
                 this._cancelTransient();
                 this._clearIdleTimer();
                 this._stopSleepZ();
+                this._stopVibing(false);
                 this._stopBreathing();
                 this._resetIconTransforms();
                 // a little "picked up" look (don't wake a sleeping dog)
@@ -846,13 +1387,13 @@ class DogManager {
         }
 
         if (type === Clutter.EventType.BUTTON_RELEASE) {
-            const {moved, click} = this._drag;
+            const moved = this._drag.moved;
             this._endDrag();
             if (moved) {
                 this._savePosition();
                 this._rest();
             } else {
-                this._onClick(click);
+                this._onClick();
             }
             return Clutter.EVENT_STOP;
         }
@@ -872,17 +1413,30 @@ class DogManager {
         this._drag = null;
     }
 
-    _onClick(clickCount) {
-        if (clickCount >= 2) {
-            this._reactPlay();
-            return;
-        }
+    _clearSingleClickTimer() {
         if (this._singleClickTimer) {
             GLib.Source.remove(this._singleClickTimer);
             this._timeouts.delete(this._singleClickTimer);
-        }
-        this._singleClickTimer = this._addTimeout(DOUBLE_CLICK_MS, () => {
             this._singleClickTimer = 0;
+        }
+    }
+
+    // Double-click is measured between releases: Mutter's event object here
+    // does not expose a click count.
+    _onClick() {
+        const now = GLib.get_monotonic_time() / 1000; // ms
+        if (this._lastClickTime > 0 &&
+            now - this._lastClickTime < DOUBLE_CLICK_MS) {
+            this._lastClickTime = 0;
+            this._clearSingleClickTimer();
+            this._reactPlay();
+            return;
+        }
+        this._lastClickTime = now;
+        this._clearSingleClickTimer();
+        this._singleClickTimer = this._addTimeout(DOUBLE_CLICK_MS + 30, () => {
+            this._singleClickTimer = 0;
+            this._lastClickTime = 0;
             this._reactHappy();
         });
     }
