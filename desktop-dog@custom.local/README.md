@@ -57,7 +57,7 @@ is.
 |---|---|
 | Single click | Happy reaction (little bounce + ♥) |
 | Double click | Playful animation (double hop + ✨, tongue out) |
-| Click & drag | Move the dog anywhere; it stays where you drop it |
+| Click & drag | Move the dog anywhere; it stays where you drop it (dragging is **not** an interaction — the pet keeps whatever it was doing) |
 | Right click | Context menu |
 
 **Feeding** lifts the treat up to the muzzle and eats it in three bites — the
@@ -116,8 +116,8 @@ or when you're not in a recognised app.
 
 | Active app | Activity | Pet |
 |---|---|---|
-| Editors, IDEs, terminals, **Claude** | `coding` | mood beats (excited → happy → grumpy → tired) |
-| Browser on a **study site**, PDF/ebook readers | `reading` | puts on **glasses** and sits with a **laptop** on its lap |
+| Editors, IDEs, terminals, **Claude** | `coding` | puts on **glasses** and works at a **laptop**, with mood beats on top (excited → happy → grumpy → tired) |
+| Browser on a **study site**, PDF/ebook readers | `reading` | sits and **reads an open book** |
 | Browser on a **fun site** | `fun` | messes about — playing, excited, tail going |
 | Media players | `media` | headphones on, vibes |
 | Anything else | `other` | idle, or vibes if music is playing |
@@ -128,8 +128,8 @@ Browser windows are split by what you're actually looking at.
 **Preferences → Websites** holds two comma-separated keyword lists:
 
 - **Study sites** (default includes `c4mpus.com`, `cognitivedge.tech`, `blog`,
-  `google search`, `wikipedia`, `stackoverflow`, `docs`, `github`, …) → glasses
-  and laptop.
+  `google search`, `wikipedia`, `stackoverflow`, `docs`, `github`, …) → the pet
+  reads a book.
 - **Fun sites** (default includes `youtube`, `instagram`, `facebook`,
   `whatsapp`, `reddit`, `netflix`, `tiktok`, …) → playful behaviour.
 
