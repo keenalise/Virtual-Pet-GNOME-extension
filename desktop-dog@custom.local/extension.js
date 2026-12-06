@@ -30,6 +30,12 @@ const DRAG_THRESHOLD = 6;        // px of movement before a press becomes a drag
 const DOUBLE_CLICK_MS = 260;     // single-click reaction waits this long for a 2nd click
 const MARGIN = 24;               // gap from the work-area edge for default placement
 const CODING_GAP_MS = 5 * 60 * 1000; // detour longer than this starts a new session
+const NIGHT_CHECK_MS = 60 * 1000;    // how often the bedtime schedule is checked
+const NIGHT_SNOOZE_MS = 10 * 60 * 1000; // waking the pet at night buys it this long
+
+// Bundled cues, with a system-theme fallback if a file is ever missing.
+const SOUND_FILES = {bark: 'bark.wav', munch: 'munch.wav', yawn: 'yawn.wav'};
+const SOUND_THEME = {bark: 'message-new-instant', munch: 'complete', yawn: 'bell'};
 
 class DogManager {
     constructor(extension) {
@@ -51,7 +57,6 @@ class DogManager {
         this._grab = null;
         this._dragEventId = 0;
         this._drag = null;
-        this._soundCtx = undefined;
         this._destroyed = false;
 
         // --- activity awareness ---
@@ -68,6 +73,11 @@ class DogManager {
         this._moodTimer = 0;
         this._noteTimer = 0;
         this._vibing = false;
+
+        // --- bedtime schedule ---
+        this._nightTimer = 0;
+        this._nightSnoozeUntil = 0;
+        this._autoSlept = false;
     }
 
     // ---- lifecycle -------------------------------------------------------
@@ -88,7 +98,7 @@ class DogManager {
         this._poseIcons = {};
         for (const pose of ['dog-idle', 'dog-blink', 'dog-wag', 'dog-happy',
             'dog-petted', 'dog-eating', 'dog-playing', 'dog-sleep',
-            'dog-angry', 'dog-sad', 'dog-excited']) {
+            'dog-angry', 'dog-sad', 'dog-excited', 'dog-vibing', 'dog-chew']) {
             const poseIcon = new St.Icon({
                 gicon: this._gicon(pose),
                 icon_size: size,
@@ -99,6 +109,16 @@ class DogManager {
             this._poseIcons[pose] = poseIcon;
             this._icon.add_child(poseIcon);
         }
+
+        // the toy ball is its own actor so it can actually be kicked around
+        this._ball = new St.Icon({
+            gicon: this._gicon('ball'),
+            icon_size: this._ballSize(),
+            x_align: Clutter.ActorAlign.END,
+            y_align: Clutter.ActorAlign.END,
+            visible: false,
+        });
+        this._ball.set_pivot_point(0.5, 0.5);
 
         this._fx = new St.Label({
             style_class: 'desktop-dog-fx',
@@ -128,6 +148,7 @@ class DogManager {
         });
         this._container.set_size(size, size);
         this._container.add_child(this._icon);
+        this._container.add_child(this._ball);
         this._container.add_child(this._fx);
         this._container.add_child(this._nameplate);
 
@@ -171,6 +192,10 @@ class DogManager {
             this._syncNameplate();
             this._updateMenuLabels();
         });
+        watch('show-in-fullscreen', () => this._readdChrome());
+        watch('night-sleep', () => this._startNightWatch());
+        watch('night-start', () => this._startNightWatch());
+        watch('night-end', () => this._startNightWatch());
         watch('activity-reactions', () => this._applyActivitySettings());
         watch('react-to-music', () => this._applyActivitySettings());
         watch('react-to-apps', () => this._applyActivitySettings());
@@ -185,13 +210,15 @@ class DogManager {
             this._rest();
 
         this._applyActivitySettings();
+        this._startNightWatch();
     }
 
     destroy() {
         this._destroyed = true;
 
-        // activity awareness
+        // activity awareness + bedtime
         this._stopActivityEngine();
+        this._stopNightWatch();
 
         // timers
         this._clearIdleTimer();
@@ -248,7 +275,7 @@ class DogManager {
         this._poseIcons = null;
         this._fx = null;
         this._nameplate = null;
-        this._soundCtx = undefined;
+        this._ball = null;
         this._settings = null;
     }
 
@@ -355,6 +382,20 @@ class DogManager {
         this._container.set_position(x, y);
     }
 
+    _ballSize() {
+        return Math.max(10, Math.round(this._size() * 0.26));
+    }
+
+    _hideBall() {
+        if (!this._ball)
+            return;
+        this._ball.remove_all_transitions();
+        this._ball.hide();
+        this._ball.translation_x = 0;
+        this._ball.translation_y = 0;
+        this._ball.rotation_angle_z = 0;
+    }
+
     _applySize() {
         if (!this._container)
             return;
@@ -362,8 +403,29 @@ class DogManager {
         this._icon.set_size(size, size);
         for (const poseIcon of Object.values(this._poseIcons))
             poseIcon.icon_size = size;
+        if (this._ball)
+            this._ball.icon_size = this._ballSize();
         this._container.set_size(size, size);
         const [x, y] = this._clamp(this._container.x, this._container.y);
+        this._container.set_position(x, y);
+    }
+
+    // trackFullscreen hides the pet over fullscreen windows; turning the
+    // preference on keeps it visible there instead.
+    _chromeParams() {
+        return {
+            affectsInputRegion: true,
+            affectsStruts: false,
+            trackFullscreen: !this._settings.get_boolean('show-in-fullscreen'),
+        };
+    }
+
+    _readdChrome() {
+        if (!this._container || !this._onStage)
+            return;
+        const [x, y] = [this._container.x, this._container.y];
+        Main.layoutManager.removeChrome(this._container);
+        Main.layoutManager.addChrome(this._container, this._chromeParams());
         this._container.set_position(x, y);
     }
 
@@ -372,11 +434,8 @@ class DogManager {
             return;
         if (show) {
             if (!this._onStage) {
-                Main.layoutManager.addChrome(this._container, {
-                    affectsInputRegion: true,
-                    affectsStruts: false,
-                    trackFullscreen: true,
-                });
+                Main.layoutManager.addChrome(this._container,
+                    this._chromeParams());
                 this._onStage = true;
                 const [x, y] = this._clamp(this._container.x, this._container.y);
                 this._container.set_position(x, y);
@@ -519,6 +578,7 @@ class DogManager {
 
     _rest() {
         this._cancelTransient();
+        this._hideBall();
         this._stopVibing(false);
         this._resetIconTransforms();
         if (this._settings.get_boolean('is-sleeping')) {
@@ -548,6 +608,7 @@ class DogManager {
 
     _enterTransient(state, pose, duration) {
         this._cancelTransient();
+        this._hideBall();
         this._clearIdleTimer();
         this._stopSleepZ();
         this._stopVibing(false);
@@ -570,13 +631,23 @@ class DogManager {
         this._setIcon('dog-sleep');
         this._startBreathing();
         this._startSleepZ();
-        if (playEffect)
+        if (playEffect) {
             this._popEffect('z');
+            this._playSound('yawn');
+        }
         this._updateMenuLabels();
     }
 
-    _wake() {
+    _wake(manual = true) {
         this._stopSleepZ();
+        if (manual) {
+            this._autoSlept = false;
+            // woken by hand during the night: let it stay up for a while
+            if (this._isNightNow()) {
+                this._nightSnoozeUntil =
+                    GLib.get_monotonic_time() / 1000 + NIGHT_SNOOZE_MS;
+            }
+        }
         if (this._settings.get_boolean('is-sleeping'))
             this._settings.set_boolean('is-sleeping', false);
         if (this._state === 'sleeping') {
@@ -623,24 +694,116 @@ class DogManager {
         this._enterTransient('happy', 'dog-happy', 1400);
         this._bounce();
         this._popEffect('♥');  // heart
-        this._playSound();
+        this._playSound('bark');
     }
 
     _reactPlay() {
         this._clearSingleClickTimer();
         this._lastClickTime = 0;
         this._wake();
-        this._enterTransient('playing', 'dog-playing', 2200);
+        this._enterTransient('playing', 'dog-playing', 2400);
         this._hopTwice();
-        this._popEffect('✨');  // sparkles
-        this._playSound();
+        this._kickBall();
+        this._playSound('bark');
     }
 
+    // The ball is a separate actor: the pet boots it away, it arcs out,
+    // bounces and rolls back to its paws, twice.
+    _kickBall() {
+        if (!this._ball || !this._animationsOn())
+            return;
+        const reach = Math.round(this._size() * 0.55);
+        const lift = Math.round(this._size() * 0.30);
+
+        this._ball.remove_all_transitions();
+        this._ball.translation_x = 0;
+        this._ball.translation_y = 0;
+        this._ball.rotation_angle_z = 0;
+        this._ball.opacity = 255;
+        this._ball.show();
+
+        const playing = () => this._ball && this._state === 'playing';
+        const kick = round => {
+            if (!playing())
+                return;
+            this._ball.ease({                      // booted up and away
+                translation_x: reach,
+                translation_y: -lift,
+                rotation_angle_z: 200,
+                duration: 230,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                onComplete: () => {
+                    if (!playing())
+                        return;
+                    this._ball.ease({              // falls back down
+                        translation_y: 0,
+                        rotation_angle_z: 320,
+                        duration: 190,
+                        mode: Clutter.AnimationMode.EASE_IN_QUAD,
+                        onComplete: () => {
+                            if (!playing())
+                                return;
+                            this._ball.ease({      // rolls home
+                                translation_x: 0,
+                                rotation_angle_z: 0,
+                                duration: 380,
+                                mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
+                                onComplete: () => {
+                                    if (round < 1)
+                                        kick(round + 1);
+                                },
+                            });
+                        },
+                    });
+                },
+            });
+        };
+        kick(0);
+    }
+
+    // Feeding runs as a little sequence: nose down to the treat, nibble,
+    // chew with the treat gone, then a happy finish.
     _reactFeed() {
         this._wake();
-        this._enterTransient('eating', 'dog-eating', 2600);
-        this._nod(4);
-        this._playSound();
+        this._enterTransient('eating', 'dog-eating', 3300);
+        this._playSound('munch');
+        this._nod(2);
+        this._addTimeout(1150, () => {
+            if (this._state !== 'eating')
+                return;
+            this._setIcon('dog-chew');          // treat eaten
+            this._playSound('munch');
+            this._chew(5);
+        });
+        this._addTimeout(2700, () => {
+            if (this._state !== 'eating')
+                return;
+            this._setIcon('dog-happy');
+            this._popEffect('♥');
+            this._bounce();
+        });
+    }
+
+    _chew(times) {
+        if (!this._animationsOn() || !this._icon)
+            return;
+        this._icon.set_pivot_point(0.5, 1.0);
+        let i = 0;
+        const step = () => {
+            if (!this._icon || this._state !== 'eating')
+                return;
+            this._icon.ease({
+                scale_y: i % 2 === 0 ? 0.95 : 1.0,
+                duration: 150,
+                mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
+                onComplete: () => {
+                    i += 1;
+                    if (i <= times)
+                        step();
+                },
+            });
+        };
+        step();
     }
 
     _reactPet() {
@@ -648,7 +811,7 @@ class DogManager {
         this._enterTransient('petted', 'dog-petted', 1900);
         this._wiggle(4);
         this._popEffect('♥');  // heart
-        this._playSound();
+        this._playSound('bark');
     }
 
     _bounce() {
@@ -786,30 +949,109 @@ class DogManager {
 
     // ---- sound (optional, lazy, degrades to silence) ---------------------
 
-    _playSound() {
+    // Sound goes through Mutter's own player - the same one the shell uses
+    // for notification sounds. No extra typelib needed (the GSound bindings
+    // are not installed on a stock Ubuntu 24.04).
+    _soundFileFor(kind) {
+        const name = SOUND_FILES[kind];
+        if (!name)
+            return null;
+        const path = GLib.build_filenamev([this._path, 'sounds', name]);
+        return GLib.file_test(path, GLib.FileTest.EXISTS)
+            ? Gio.File.new_for_path(path)
+            : null;
+    }
+
+    _playSound(kind = 'bark') {
+        if (this._destroyed || !this._settings)
+            return;
         if (!this._settings.get_boolean('enable-sound'))
             return;
-        if (this._soundCtx === undefined) {
-            // first use: try to create a GSound context asynchronously
-            this._soundCtx = null;
-            import('gi://GSound')
-                .then(mod => {
-                    try {
-                        const ctx = new mod.default.Context();
-                        ctx.init(null);
-                        this._soundCtx = ctx;
-                    } catch (_e) {
-                        this._soundCtx = null;
-                    }
-                })
-                .catch(() => {});
+        let player = null;
+        try {
+            player = global.display.get_sound_player();
+        } catch (_e) {
             return;
         }
-        if (this._soundCtx) {
-            try {
-                this._soundCtx.play_simple({'event.id': 'bell'}, null);
-            } catch (_e) {
-                // ignore playback errors
+        if (!player)
+            return;
+        try {
+            const file = this._soundFileFor(kind);
+            if (file)
+                player.play_from_file(file, 'Desktop Dog', null);
+            else
+                player.play_from_theme(SOUND_THEME[kind] || 'bell',
+                    'Desktop Dog', null);
+        } catch (_e) {
+            // a failed cue must never break an interaction
+        }
+    }
+
+    // ---- bedtime schedule -------------------------------------------------
+    //
+    // Between "night-start" and "night-end" the pet curls up on its own.
+    // Waking it by hand during the night snoozes the schedule for a while
+    // instead of fighting you on the next tick.
+
+    _isNightNow() {
+        if (!this._settings)
+            return false;
+        const start = this._settings.get_int('night-start');
+        const end = this._settings.get_int('night-end');
+        if (start === end)
+            return false;
+        const hour = GLib.DateTime.new_now_local().get_hour();
+        return start < end
+            ? hour >= start && hour < end      // e.g. 1 -> 6
+            : hour >= start || hour < end;     // e.g. 22 -> 6 (wraps midnight)
+    }
+
+    _startNightWatch() {
+        this._stopNightWatch();
+        if (this._destroyed || !this._settings)
+            return;
+        if (!this._settings.get_boolean('night-sleep'))
+            return;
+        this._checkNight();
+        this._nightTimer = GLib.timeout_add(
+            GLib.PRIORITY_DEFAULT_IDLE, NIGHT_CHECK_MS, () => {
+                if (this._destroyed) {
+                    this._nightTimer = 0;
+                    return GLib.SOURCE_REMOVE;
+                }
+                this._checkNight();
+                return GLib.SOURCE_CONTINUE;
+            });
+    }
+
+    _stopNightWatch() {
+        if (this._nightTimer) {
+            GLib.Source.remove(this._nightTimer);
+            this._nightTimer = 0;
+        }
+    }
+
+    _checkNight() {
+        if (this._destroyed || !this._settings)
+            return;
+        if (!this._settings.get_boolean('night-sleep'))
+            return;
+        if (this._drag || this._transientTimer)
+            return;                            // don't cut an interaction short
+        const night = this._isNightNow();
+        const sleeping = this._settings.get_boolean('is-sleeping');
+        const now = GLib.get_monotonic_time() / 1000;
+
+        if (night) {
+            if (!sleeping && now >= this._nightSnoozeUntil) {
+                this._autoSlept = true;
+                this._enterSleep(true);
+            }
+        } else {
+            this._nightSnoozeUntil = 0;
+            if (sleeping && this._autoSlept) {
+                this._autoSlept = false;
+                this._wake(false);
             }
         }
     }
@@ -999,7 +1241,7 @@ class DogManager {
         this._stopSleepZ();
         this._stopBreathing();
         this._resetIconTransforms();
-        this._setIcon('dog-happy');
+        this._setIcon('dog-vibing');
         if (!this._animationsOn())
             return;
         const lift = Math.max(3, Math.round(this._size() * 0.07));

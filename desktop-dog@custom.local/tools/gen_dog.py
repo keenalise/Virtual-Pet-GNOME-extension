@@ -28,6 +28,9 @@ BONE  = '#d9a066'  # biscuit / treat (contrasts against the chest)
 BONEHI = '#eac08a' # biscuit highlight
 BALL  = '#e58b8b'  # toy ball (soft red)
 BALLHI = '#f4b6b6' # ball highlight
+HPBAND = '#4a4a55'  # headphone band
+HPCUP  = '#35353f'  # headphone ear cup
+HPACC  = '#8fd3e8'  # headphone accent
 
 
 def new_grid():
@@ -186,6 +189,30 @@ def draw_tail(g, pose):
         circle(g, 27, 16, 1.5, LGT)
 
 
+def draw_headphones(g):
+    """Band hugging the top of the head plus two ear cups."""
+    for y in range(0, 17):
+        for x in range(W):
+            dx, dy = (x + 0.5 - 16), (y + 0.5 - 12)
+            d = dx * dx + dy * dy
+            if 8.0 ** 2 <= d <= 9.4 ** 2:
+                put(g, x, y, HPBAND)
+    for cx in (6.5, 25.5):
+        ellipse(g, cx, 14, 2.4, 3.1, HPCUP)
+        ellipse(g, cx, 14, 1.1, 1.7, HPACC)
+
+
+def build_ball():
+    """Standalone toy ball, animated separately by the extension."""
+    g = new_grid()
+    circle(g, 16, 17, 11, BALL)
+    circle(g, 12, 13, 3.6, BALLHI)
+    for (x, y, r) in ((20, 21, 2.6), (14, 23, 2.0)):
+        circle(g, x, y, r, '#d97b7b')
+    outline(g)
+    return g
+
+
 def draw_extra(g, extra):
     """Props get their own outline (drawn on a temp grid) so they stay
     readable even when they sit on top of same-coloured fur."""
@@ -244,6 +271,9 @@ def build(pose):
     triangle(g, (7, 5), (6, 10), (10, 9), PINK)
     triangle(g, (25, 5), (26, 10), (22, 9), PINK)
 
+    if pose.get('headphones'):
+        draw_headphones(g)
+
     # muzzle
     ellipse(g, 16, 17, 4.6, 3.6, LGT)
 
@@ -267,12 +297,15 @@ POSES = {
     'dog-happy':   dict(eyes='happy', mouth='open',   tail='up'),
     'dog-sleep':   dict(eyes='closed', mouth='tiny',  tail='down'),
     'dog-eating':  dict(eyes='down',  mouth='open',   tail='side', extra='bone'),
-    'dog-playing': dict(eyes='happy', mouth='tongue', tail='up',   extra='ball'),
+    'dog-playing': dict(eyes='happy', mouth='tongue', tail='up'),
     'dog-petted':  dict(eyes='happy', mouth='smile',  tail='up',   cheeks='big'),
     # activity / mood poses
     'dog-angry':   dict(eyes='angry', mouth='frown',  tail='down'),
     'dog-sad':     dict(eyes='sad',   mouth='frown',  tail='down'),
     'dog-excited': dict(eyes='excited', mouth='grin', tail='up',   cheeks='big'),
+    # music + feeding
+    'dog-vibing':  dict(eyes='happy', mouth='open',  tail='up', headphones=True),
+    'dog-chew':    dict(eyes='happy', mouth='tiny',  tail='up', cheeks='big'),
 }
 
 
@@ -304,6 +337,10 @@ def main():
     out_dir = os.environ.get('OUT_DIR', 'assets')
     os.makedirs(out_dir, exist_ok=True)
     grids = {}
+    grids['ball'] = build_ball()
+    with open(os.path.join(out_dir, 'ball.svg'), 'w') as f:
+        f.write(to_svg(grids['ball']))
+    print('wrote', os.path.join(out_dir, 'ball.svg'))
     for name, pose in POSES.items():
         g = build(pose)
         grids[name] = g
