@@ -114,9 +114,10 @@ class DogManager {
         // single icon forever leaks closure notifiers (GLib warning).
         this._poseIcons = {};
         for (const pose of ['dog-idle', 'dog-blink', 'dog-wag', 'dog-happy',
-            'dog-petted', 'dog-eating', 'dog-playing', 'dog-sleep',
-            'dog-angry', 'dog-sad', 'dog-excited', 'dog-vibing', 'dog-chew', 'dog-reading', 'dog-coding',
-            'dog-kick', 'dog-run', 'dog-stand', 'dog-annoyed']) {
+            'dog-petted', 'dog-playing', 'dog-sleep',
+            'dog-angry', 'dog-sad', 'dog-excited', 'dog-vibing',
+            'dog-reading', 'dog-coding', 'dog-annoyed', 'dog-chew',
+            'dog-eat-a', 'dog-eat-b', 'dog-eat-c']) {
             const poseIcon = new St.Icon({
                 gicon: this._gicon(pose),
                 icon_size: size,
@@ -138,15 +139,6 @@ class DogManager {
         });
         this._ball.set_pivot_point(0.5, 0.5);
 
-        // the treat is its own actor too, so it can be lifted to the mouth
-        this._treat = new St.Icon({
-            gicon: this._gicon('treat'),
-            icon_size: this._treatSize(),
-            x_align: Clutter.ActorAlign.CENTER,
-            y_align: Clutter.ActorAlign.END,
-            visible: false,
-        });
-        this._treat.set_pivot_point(0.5, 0.5);
 
         this._fx = new St.Label({
             style_class: 'desktop-dog-fx',
@@ -177,7 +169,6 @@ class DogManager {
         this._container.set_size(size, size);
         this._container.add_child(this._icon);
         this._container.add_child(this._ball);
-        this._container.add_child(this._treat);
         this._container.add_child(this._fx);
         this._container.add_child(this._nameplate);
 
@@ -260,7 +251,7 @@ class DogManager {
         this._clearIdleTimer();
         this._cancelTransient();
         this._stopSleepZ();
-        this._stopRunGait();
+        this._stopHopping();
         if (this._singleClickTimer) {
             GLib.Source.remove(this._singleClickTimer);
             this._singleClickTimer = 0;
@@ -313,7 +304,6 @@ class DogManager {
         this._fx = null;
         this._nameplate = null;
         this._ball = null;
-        this._treat = null;
         this._settings = null;
     }
 
@@ -424,21 +414,6 @@ class DogManager {
         return Math.max(10, Math.round(this._size() * 0.26));
     }
 
-    _treatSize() {
-        return Math.max(10, Math.round(this._size() * 0.30));
-    }
-
-    _hideTreat() {
-        if (!this._treat)
-            return;
-        this._treat.remove_all_transitions();
-        this._treat.hide();
-        this._treat.translation_x = 0;
-        this._treat.translation_y = 0;
-        this._treat.scale_x = 1;
-        this._treat.scale_y = 1;
-    }
-
     _hideBall() {
         if (!this._ball)
             return;
@@ -458,8 +433,6 @@ class DogManager {
             poseIcon.icon_size = size;
         if (this._ball)
             this._ball.icon_size = this._ballSize();
-        if (this._treat)
-            this._treat.icon_size = this._treatSize();
         this._container.set_size(size, size);
         const [x, y] = this._clamp(this._container.x, this._container.y);
         this._container.set_position(x, y);
@@ -642,7 +615,6 @@ class DogManager {
     _rest() {
         this._cancelTransient();
         this._hideBall();
-        this._hideTreat();
         this._stopVibing(false);
         this._stopStudying(false);
         this._stopCoding(false);
@@ -687,7 +659,6 @@ class DogManager {
     _enterTransient(state, pose, duration) {
         this._cancelTransient();
         this._hideBall();
-        this._hideTreat();
         this._clearIdleTimer();
         this._stopSleepZ();
         this._stopVibing(false);
@@ -782,12 +753,12 @@ class DogManager {
         this._clearSingleClickTimer();
         this._lastClickTime = 0;
         this._wake();
-        this._enterTransient('playing', 'dog-stand', 3400);
+        this._enterTransient('playing', 'dog-playing', 3600);
         this._playSound('bark');
-        this._kickAndChase();
+        this._chaseBall();
     }
 
-    // Which way is there room to run? Kick toward the roomier side.
+    // Which way is there room to run? Chase toward the roomier side.
     _runDirection() {
         if (!this._container)
             return 1;
@@ -803,55 +774,49 @@ class DogManager {
         return (mid - left) > (right - mid) ? -1 : 1;
     }
 
-    // Stand up, boot the ball away, run after it, bring it back.
-    _kickAndChase() {
+    // Fetch, without ever leaving the pet's own silhouette: it stays the
+    // same sitting sprite, hopping after the ball and bringing it back.
+    // No mirroring and no alternate body - the shape must never change.
+    _chaseBall() {
         if (!this._ball || !this._icon || !this._animationsOn())
             return;
         const size = this._size();
         const dir = this._runDirection();
-        const kickTo = dir * Math.round(size * 1.35);
-        const chaseTo = dir * Math.round(size * 0.80);
-        const lift = Math.round(size * 0.40);
+        const rollTo = dir * Math.round(size * 1.15);
+        const chaseTo = dir * Math.round(size * 0.78);
+        const hop = Math.max(4, Math.round(size * 0.11));
         const playing = () => this._icon && this._ball &&
             this._state === 'playing';
 
-        // face the way we are going
-        this._icon.scale_x = dir;
         this._ball.remove_all_transitions();
         this._ball.translation_x = 0;
         this._ball.translation_y = 0;
         this._ball.rotation_angle_z = 0;
         this._ball.show();
 
-        // 1. wind up, then the kick itself
-        this._addTimeout(220, () => {
-            if (!playing())
-                return;
-            this._setIcon('dog-kick');
-            this._ball.ease({                       // ball arcs away
-                translation_x: kickTo,
-                translation_y: -lift,
-                rotation_angle_z: dir * 360,
-                duration: 300,
-                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-                onComplete: () => {
-                    if (!playing())
-                        return;
-                    this._ball.ease({               // and drops
-                        translation_y: 0,
-                        rotation_angle_z: dir * 540,
-                        duration: 220,
-                        mode: Clutter.AnimationMode.EASE_IN_QUAD,
-                    });
-                },
-            });
+        // 1. a quick squash as it noses the ball, and the ball rolls off
+        this._icon.set_pivot_point(0.5, 1.0);
+        this._icon.ease({
+            scale_y: 0.93,
+            duration: 110,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            onComplete: () => {
+                if (this._icon)
+                    this._icon.ease({scale_y: 1, duration: 150});
+            },
+        });
+        this._ball.ease({
+            translation_x: rollTo,
+            rotation_angle_z: dir * 720,
+            duration: 650,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
         });
 
-        // 2. chase it
-        this._addTimeout(480, () => {
+        // 2. hop after it
+        this._addTimeout(340, () => {
             if (!playing())
                 return;
-            this._startRunGait();
+            this._startHopping(hop);
             this._icon.ease({
                 translation_x: chaseTo,
                 duration: 900,
@@ -859,7 +824,7 @@ class DogManager {
                 onComplete: () => {
                     if (!playing())
                         return;
-                    // 3. grab it and trot home together
+                    // 3. bring it back home
                     this._ball.ease({
                         translation_x: 0,
                         rotation_angle_z: 0,
@@ -871,13 +836,11 @@ class DogManager {
                         duration: 900,
                         mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
                         onComplete: () => {
-                            this._stopRunGait();
+                            this._stopHopping();
                             if (!playing())
                                 return;
-                            this._icon.scale_x = 1;
                             this._setIcon('dog-happy');
                             this._popEffect('★');
-                            this._bounce();
                         },
                     });
                 },
@@ -885,118 +848,85 @@ class DogManager {
         });
     }
 
-    // alternate run/stand frames so the chase reads as running
-    _startRunGait() {
-        this._stopRunGait();
-        let flip = false;
-        this._gaitTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 140, () => {
-            if (this._destroyed || this._state !== 'playing') {
-                this._gaitTimer = 0;
-                return GLib.SOURCE_REMOVE;
-            }
-            flip = !flip;
-            this._setIcon(flip ? 'dog-run' : 'dog-stand');
-            return GLib.SOURCE_CONTINUE;
+    // a repeating little hop; translation only, so the sprite is untouched
+    _startHopping(hop) {
+        if (!this._icon)
+            return;
+        this._icon.set_pivot_point(0.5, 1.0);
+        this._icon.ease_property('translation-y', -hop, {
+            duration: 240,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            repeatCount: -1,
+            autoReverse: true,
         });
     }
 
-    _stopRunGait() {
-        if (this._gaitTimer) {
-            GLib.Source.remove(this._gaitTimer);
-            this._gaitTimer = 0;
-        }
+    _stopHopping() {
+        if (!this._icon)
+            return;
+        this._icon.remove_transition('translation-y');
+        this._icon.translation_y = 0;
     }
 
-    // Feeding: the treat is lifted to the mouth and bitten away in stages,
-    // the way a person eats something held in their hands.
+    // Feeding: a bowl of food appears, the pet puts its head down and
+    // actually eats from it, the bowl empties, then it licks its chops.
     _reactFeed() {
         this._wake();
-        this._enterTransient('eating', 'dog-idle', 3800);
-        this._eatTreat();
+        this._enterTransient('eating', 'dog-eat-a', 4600);
+        this._eatFromBowl();
     }
 
-    _eatTreat() {
-        if (!this._treat || !this._animationsOn()) {
-            // animations off: just show the chewing pose briefly
-            this._setIcon('dog-chew');
+    _eatFromBowl() {
+        const eating = () => this._state === 'eating';
+        if (!this._animationsOn()) {
+            this._setIcon('dog-eat-c');
             this._playSound('munch');
             return;
         }
-        const size = this._size();
-        const toMouth = -Math.round(size * 0.46);
-        const eating = () => this._treat && this._state === 'eating';
 
-        this._treat.remove_all_transitions();
-        this._treat.translation_x = 0;
-        this._treat.translation_y = 0;
-        this._treat.scale_x = 1;
-        this._treat.scale_y = 1;
-        this._treat.opacity = 255;
-        this._treat.show();
-
-        // 1. lift it up to the muzzle
-        this._setIcon('dog-eating');
-        this._treat.ease({
-            translation_y: toMouth,
-            duration: 520,
-            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-            onComplete: () => {
-                if (!eating())
-                    return;
-                this._bite(0);
-            },
-        });
-    }
-
-    // three bites: each one shrinks the treat and makes the pet chew
-    _bite(n) {
-        if (!this._treat || this._state !== 'eating')
-            return;
-        const scale = [0.66, 0.36, 0.0][n];
+        // head buried in a full bowl, bobbing as it eats
         this._playSound('munch');
-        this._setIcon('dog-eating');
-        this._treat.ease({
-            scale_x: scale,
-            scale_y: scale,
-            opacity: scale === 0 ? 0 : 255,
-            duration: 160,
-            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-            onComplete: () => {
-                if (!this._treat || this._state !== 'eating')
-                    return;
-                this._setIcon('dog-chew');
-                this._chew(2);
-                if (n < 2) {
-                    this._addTimeout(520, () => this._bite(n + 1));
-                } else {
-                    this._hideTreat();
-                    this._addTimeout(650, () => {
-                        if (this._state !== 'eating')
-                            return;
-                        this._setIcon('dog-happy');
-                        this._popEffect('♥');
-                        this._bounce();
-                    });
-                }
-            },
+        this._munch(0);
+
+        // halfway through the bowl is visibly emptier
+        this._addTimeout(1700, () => {
+            if (!eating())
+                return;
+            this._setIcon('dog-eat-b');
+            this._playSound('munch');
+            this._munch(1);
+        });
+
+        // bowl empty: head up, licking its chops
+        this._addTimeout(3400, () => {
+            if (!eating())
+                return;
+            this._icon.remove_all_transitions();
+            this._icon.translation_y = 0;
+            this._setIcon('dog-eat-c');
+            this._popEffect('♥');
+            this._bounce();
         });
     }
 
-    _chew(times) {
-        if (!this._animationsOn() || !this._icon)
+    // the head-down bob of a dog working through a bowl
+    _munch(stage) {
+        if (!this._icon || this._state !== 'eating')
             return;
-        this._icon.set_pivot_point(0.5, 1.0);
+        const dip = Math.round(this._size() * 0.045);
+        const pose = stage === 0 ? 'dog-eat-a' : 'dog-eat-b';
         let i = 0;
         const step = () => {
             if (!this._icon || this._state !== 'eating')
                 return;
+            this._setIcon(pose);
             this._icon.ease({
-                scale_y: i % 2 === 0 ? 0.95 : 1.0,
-                duration: 150,
+                translation_y: i % 2 === 0 ? dip : 0,
+                duration: 180,
                 mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
                 onComplete: () => {
                     i += 1;
-                    if (i <= times)
+                    if (i <= 8)
                         step();
                 },
             });
@@ -1030,54 +960,6 @@ class DogManager {
                 });
             },
         });
-    }
-
-    _hopTwice() {
-        if (!this._animationsOn() || !this._icon)
-            return;
-        const up = -Math.round(this._size() * 0.16);
-        const hop = next => {
-            if (!this._icon || this._state !== 'playing')
-                return;
-            this._icon.ease({
-                translation_y: up,
-                duration: 160,
-                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-                onComplete: () => {
-                    if (!this._icon)
-                        return;
-                    this._icon.ease({
-                        translation_y: 0,
-                        duration: 220,
-                        mode: Clutter.AnimationMode.EASE_OUT_BOUNCE,
-                        onComplete: next || null,
-                    });
-                },
-            });
-        };
-        hop(() => hop(null));
-    }
-
-    _nod(times) {
-        if (!this._animationsOn() || !this._icon)
-            return;
-        const down = Math.round(this._size() * 0.05);
-        let i = 0;
-        const step = () => {
-            if (!this._icon || this._state !== 'eating')
-                return;
-            this._icon.ease({
-                translation_y: i % 2 === 0 ? down : 0,
-                duration: 220,
-                mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
-                onComplete: () => {
-                    i += 1;
-                    if (i <= times)
-                        step();
-                },
-            });
-        };
-        step();
     }
 
     _wiggle(times) {
@@ -1412,7 +1294,7 @@ class DogManager {
         this._stopVibing(false);
         this._stopStudying(false);
         this._stopCoding(false);
-        this._stopRunGait();
+        this._stopHopping();
     }
 
     _syncActivityState() {
@@ -2092,8 +1974,7 @@ class DogManager {
                 // it was and re-evaluated when you drop it.
                 this._cancelTransient();
                 this._hideBall();
-                this._hideTreat();
-                this._stopRunGait();
+                        this._stopHopping();
                 this._clearIdleTimer();
                 this._stopBreathing();
                 this._icon.remove_all_transitions();
