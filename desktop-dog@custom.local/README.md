@@ -63,7 +63,8 @@ is.
 **Feeding** runs as a sequence: the pet noses down at its treat, nibbles, then
 chews with the treat gone and finishes with a happy bounce.
 **Playing** boots a ball away — it arcs out, bounces and rolls back to the
-paws, twice. **Vibing to music** puts a pair of headphones on.
+paws, twice. **Vibing to music** puts a pair of headphones on, and **reading**
+puts on glasses with a laptop.
 
 **Context menu:** name header · Pet · Feed · Play · Sleep/Wake · Sound toggle ·
 React to my activity · Reset position · Hide (turns the extension off) ·
@@ -101,8 +102,20 @@ leaves your machine:
 
 | Signal | How it's detected | What the pet does |
 |---|---|---|
-| Music | any MPRIS player reporting `PlaybackStatus = Playing` | puts headphones on, bobs and sways, with the odd ♪ |
-| Focused app | `Shell.WindowTracker` (editor/IDE/terminal, browser, media, creative) | occasional "mood beats" |
+| Focused app | `Shell.WindowTracker` + window class | sets the pose (see below) |
+| Music | any MPRIS player reporting `PlaybackStatus = Playing` | headphones on, bobs and sways, with the odd ♪ |
+
+**What's on screen wins.** Music alone doesn't hijack the pet: if Spotify is
+playing in the background while you're coding or reading, the pet reacts to the
+app you're actually looking at. It only vibes when the player itself is focused,
+or when you're not in a recognised app.
+
+| Active app | Activity | Pet |
+|---|---|---|
+| Editors, IDEs, terminals, **Claude** | `coding` | mood beats (excited → happy → grumpy → tired) |
+| Browsers, PDF/ebook readers | `reading` | puts on **glasses** and sits with a **laptop** on its lap |
+| Media players | `media` | vibes (with music) |
+| Anything else | `other` | idle, or vibes if music is playing |
 
 While you're **coding**, the mood depends on how long the session has run:
 excited when you sit down, happy/wagging early on, the occasional grumpy spell,
@@ -255,10 +268,13 @@ Then restart GNOME Shell.
 - **Activity reactions read only** which application has focus (via
   `Shell.WindowTracker`) and whether a media player says it is playing (MPRIS).
   Keystrokes, window titles and file contents are never inspected.
-- **App detection is name-based.** Editors/IDEs/terminals are matched against a
-  list of well-known names, so an unusual tool may be classified as "other"
-  (the pet simply stays calm). Extend `_classifyApp()` in `extension.js` to add
-  your own.
+- **App detection is name-based.** Editors/IDEs/terminals/browsers are matched
+  against a list of well-known window classes, so an unusual tool may be
+  classified as "other" (the pet simply stays calm). Extend `_classifyApp()` in
+  `extension.js` to add your own.
+- **Reading is per-application, not per-tab.** GNOME only exposes the focused
+  *window*, so any browser window counts as reading — the extension cannot (and
+  does not try to) see which site or tab you have open.
 - **Transparent corners are still clickable.** The input region is the dog's
   bounding box (a rectangle), so fully-transparent pixels inside that box still
   catch a click. This is a GNOME Shell input-region limitation (regions are
@@ -280,7 +296,7 @@ desktop-dog@custom.local/
 ├── stylesheet.css         # transparent host widget + effect label styling
 ├── schemas/
 │   └── org.gnome.shell.extensions.desktop-dog.gschema.xml
-├── assets/                # 13 dog poses + ball.svg
+├── assets/                # 14 dog poses + ball.svg
 ├── sounds/                # bark.wav / munch.wav / yawn.wav
 ├── tools/gen_dog.py       # sprite generator (dev only; not required at runtime)
 ├── tools/gen_sounds.py    # sound generator (dev only)

@@ -73,6 +73,7 @@ class DogManager {
         this._moodTimer = 0;
         this._noteTimer = 0;
         this._vibing = false;
+        this._studying = false;
 
         // --- bedtime schedule ---
         this._nightTimer = 0;
@@ -98,7 +99,7 @@ class DogManager {
         this._poseIcons = {};
         for (const pose of ['dog-idle', 'dog-blink', 'dog-wag', 'dog-happy',
             'dog-petted', 'dog-eating', 'dog-playing', 'dog-sleep',
-            'dog-angry', 'dog-sad', 'dog-excited', 'dog-vibing', 'dog-chew']) {
+            'dog-angry', 'dog-sad', 'dog-excited', 'dog-vibing', 'dog-chew', 'dog-reading']) {
             const poseIcon = new St.Icon({
                 gicon: this._gicon(pose),
                 icon_size: size,
@@ -446,6 +447,7 @@ class DogManager {
             this._clearIdleTimer();
             this._clearMoodTimer();
             this._stopVibing(false);
+            this._stopStudying(false);
             this._stopBreathing();
             this._container.hide();
         }
@@ -465,6 +467,7 @@ class DogManager {
             this._clearIdleTimer();
             this._clearMoodTimer();
             this._stopVibing(false);
+            this._stopStudying(false);
             this._stopBreathing();
             return;
         }
@@ -480,7 +483,8 @@ class DogManager {
             return;
         if (!this._animationsOn() || !this._settings.get_boolean('idle-breathing'))
             return;
-        if (this._state !== 'idle' && this._state !== 'sleeping')
+        if (this._state !== 'idle' && this._state !== 'sleeping' &&
+            this._state !== 'studying')
             return;
         const slow = this._state === 'sleeping';
         this._icon.set_pivot_point(0.5, 1.0);
@@ -580,6 +584,7 @@ class DogManager {
         this._cancelTransient();
         this._hideBall();
         this._stopVibing(false);
+        this._stopStudying(false);
         this._resetIconTransforms();
         if (this._settings.get_boolean('is-sleeping')) {
             this._state = 'sleeping';
@@ -590,6 +595,10 @@ class DogManager {
         }
         if (this._shouldVibe()) {
             this._startVibing();
+            return;
+        }
+        if (this._shouldStudy()) {
+            this._startStudying();
             return;
         }
         this._state = 'idle';
@@ -612,6 +621,7 @@ class DogManager {
         this._clearIdleTimer();
         this._stopSleepZ();
         this._stopVibing(false);
+        this._stopStudying(false);
         this._stopBreathing();
         this._resetIconTransforms();
         this._state = state;
@@ -982,8 +992,9 @@ class DogManager {
             else
                 player.play_from_theme(SOUND_THEME[kind] || 'bell',
                     'Desktop Dog', null);
-        } catch (_e) {
-            // a failed cue must never break an interaction
+        } catch (e) {
+            // never break an interaction, but do say why it was silent
+            console.error(`Desktop Dog: could not play "${kind}" cue: ${e}`);
         }
     }
 
@@ -1102,6 +1113,7 @@ class DogManager {
         this._stopFocusWatch();
         this._clearMoodTimer();
         this._stopVibing(false);
+        this._stopStudying(false);
     }
 
     _syncActivityState() {
@@ -1111,16 +1123,65 @@ class DogManager {
         if (this._state === 'sleeping' || this._drag || this._transientTimer)
             return;
         if (this._shouldVibe()) {
-            if (!this._vibing)
+            if (!this._vibing) {
+                this._stopStudying(false);
                 this._startVibing();
-        } else if (this._vibing) {
-            this._stopVibing(true);
+            }
+            return;
         }
+        if (this._shouldStudy()) {
+            if (!this._studying) {
+                this._stopVibing(false);
+                this._startStudying();
+            }
+            return;
+        }
+        if (this._vibing)
+            this._stopVibing(true);
+        else if (this._studying)
+            this._stopStudying(true);
     }
 
+    // --- studying (reading a page or document) ---
+
+    _startStudying() {
+        if (this._destroyed || this._studying || !this._icon)
+            return;
+        this._studying = true;
+        this._state = 'studying';
+        this._clearIdleTimer();
+        this._stopSleepZ();
+        this._resetIconTransforms();
+        this._setIcon('dog-reading');
+        this._startBreathing();
+    }
+
+    _stopStudying(goRest = true) {
+        const wasStudying = this._studying;
+        this._studying = false;
+        if (wasStudying && this._state === 'studying')
+            this._state = 'idle';
+        if (wasStudying && goRest)
+            this._rest();
+    }
+
+    // Music alone is not enough: whatever is actually on screen wins. The pet
+    // only vibes when you are not busy with something else (the player itself
+    // is focused, or you are not in a recognised app).
     _shouldVibe() {
-        return !this._destroyed && this._musicOn() && this._musicPlaying &&
-            this._animationsOn() && !this._settings.get_boolean('is-sleeping');
+        if (this._destroyed || !this._musicOn() || !this._musicPlaying)
+            return false;
+        if (!this._animationsOn() || this._settings.get_boolean('is-sleeping'))
+            return false;
+        return this._activity === 'media' || this._activity === 'other';
+    }
+
+    _shouldStudy() {
+        if (this._destroyed || !this._appsOn())
+            return false;
+        if (!this._animationsOn() || this._settings.get_boolean('is-sleeping'))
+            return false;
+        return this._activity === 'reading';
     }
 
     // --- music (MPRIS over D-Bus) ---
@@ -1346,6 +1407,7 @@ class DogManager {
             this._activity = activity;
             this._activitySince = now;
             this._greeted = false;
+            this._syncActivityState();   // the visible app drives the pose
         }
     }
 
@@ -1358,11 +1420,14 @@ class DogManager {
         if (has('code', 'vscodium', 'cursor', 'sublime', 'atom', 'jetbrains',
             'intellij', 'pycharm', 'webstorm', 'clion', 'goland', 'phpstorm',
             'rubymine', 'android-studio', 'emacs', 'vim', 'zed', 'lapce',
-            'geany', 'builder', 'netbeans', 'eclipse'))
+            'geany', 'builder', 'netbeans', 'eclipse',
+            'claude', 'anthropic'))        // Claude counts as coding too
             return 'coding';
         if (has('firefox', 'chrome', 'chromium', 'brave', 'vivaldi', 'opera',
-            'edge', 'epiphany'))
-            return 'browsing';
+            'edge', 'epiphany', 'zen-browser',
+            'evince', 'papers', 'okular', 'zathura', 'atril', 'xreader',
+            'foliate', 'calibre'))
+            return 'reading';
         if (has('vlc', 'mpv', 'totem', 'celluloid', 'spotify', 'rhythmbox',
             'clementine', 'audacious'))
             return 'media';
@@ -1449,8 +1514,8 @@ class DogManager {
             return {pose: 'dog-wag', duration: 1500};
         }
 
-        if (this._activity === 'browsing')
-            return roll < 0.5 ? {pose: 'dog-wag', duration: 1400} : null;
+        if (this._activity === 'reading')
+            return null;                      // the studying pose says it all
         if (this._activity === 'creative')
             return {pose: 'dog-excited', effect: '★', duration: 1500,
                 motion: 'bounce'};
