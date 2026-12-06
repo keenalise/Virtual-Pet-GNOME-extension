@@ -73,6 +73,30 @@
       <description>Remembers whether the dog was asleep across restarts.</description>
     </key>
 
+    <key name="pet-name" type="s">
+      <default>"Buddy"</default>
+      <summary>Pet name</summary>
+      <description>The name of your pet, shown in the context menu and when you hover over it.</description>
+    </key>
+
+    <key name="activity-reactions" type="b">
+      <default>false</default>
+      <summary>React to what you are doing</summary>
+      <description>Master switch: let the pet react to music playback and to the app you are using.</description>
+    </key>
+
+    <key name="react-to-music" type="b">
+      <default>true</default>
+      <summary>Vibe to music</summary>
+      <description>Bob along while a media player is playing (detected over MPRIS).</description>
+    </key>
+
+    <key name="react-to-apps" type="b">
+      <default>true</default>
+      <summary>Moods while working</summary>
+      <description>Show occasional moods (excited, happy, grumpy, tired) based on the app you are focused on.</description>
+    </key>
+
     <key name="reset-position" type="b">
       <default>false</default>
       <summary>Reset-position trigger</summary>

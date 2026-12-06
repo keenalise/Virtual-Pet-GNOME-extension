@@ -119,6 +119,29 @@ def draw_eyes(g, mode):
         elif mode == 'closed':                    # gentle smiling arc (sleep)
             for ox, oy in ((-2, -1), (-1, 0), (0, 0), (1, 0), (2, -1)):
                 put(g, cx + ox, 14 + oy, EYE)
+        elif mode == 'angry':                     # narrowed eyes under V brows
+            ellipse(g, cx, 14, 1.6, 1.4, EYE)
+            put(g, cx - 1, 13, GLINT)
+        elif mode == 'sad':                       # droopy half-lidded eyes
+            ellipse(g, cx, 14, 1.6, 1.5, EYE)
+            rect(g, cx - 2, 12, cx + 2, 12, FUR)  # heavy upper lid
+            put(g, cx + 1, 14, GLINT)
+        elif mode == 'excited':                   # big sparkly eyes
+            ellipse(g, cx, 13, 2.1, 2.4, EYE)
+            put(g, cx - 1, 12, GLINT)
+            put(g, cx + 1, 14, GLINT)
+
+    # angled brows sell "angry" / "sad" more than the eyes alone
+    if mode == 'angry':
+        for ox, oy in ((-2, 9), (-1, 9), (0, 10), (1, 10)):      # left  \
+            put(g, 12 + ox, oy, OUT)
+        for ox, oy in ((2, 9), (1, 9), (0, 10), (-1, 10)):       # right /
+            put(g, 20 + ox, oy, OUT)
+    elif mode == 'sad':
+        for ox, oy in ((-2, 10), (-1, 9), (0, 9), (1, 10)):      # left  /
+            put(g, 12 + ox, oy, OUT)
+        for ox, oy in ((2, 10), (1, 9), (0, 9), (-1, 10)):       # right \
+            put(g, 20 + ox, oy, OUT)
 
 
 def draw_mouth(g, mode):
@@ -139,6 +162,13 @@ def draw_mouth(g, mode):
         ellipse(g, 16, 20, 1.3, 1.0, DEEP)
         ellipse(g, 16, 22, 1.3, 1.6, PINK)      # tongue sticking out
         put(g, 16, 23, DEEP)
+    elif mode == 'frown':                       # upside-down smile
+        for x, y in ((14, 20), (15, 19), (16, 19), (17, 19), (18, 20)):
+            put(g, x, y, NOSE)
+    elif mode == 'grin':                        # wide open happy grin
+        ellipse(g, 16, 19, 2.7, 1.9, NOSE)
+        ellipse(g, 16, 19, 1.8, 1.1, DEEP)
+        ellipse(g, 16, 20, 1.3, 0.8, PINK)
 
 
 def draw_tail(g, pose):
@@ -239,6 +269,10 @@ POSES = {
     'dog-eating':  dict(eyes='down',  mouth='open',   tail='side', extra='bone'),
     'dog-playing': dict(eyes='happy', mouth='tongue', tail='up',   extra='ball'),
     'dog-petted':  dict(eyes='happy', mouth='smile',  tail='up',   cheeks='big'),
+    # activity / mood poses
+    'dog-angry':   dict(eyes='angry', mouth='frown',  tail='down'),
+    'dog-sad':     dict(eyes='sad',   mouth='frown',  tail='down'),
+    'dog-excited': dict(eyes='excited', mouth='grin', tail='up',   cheeks='big'),
 }
 
 

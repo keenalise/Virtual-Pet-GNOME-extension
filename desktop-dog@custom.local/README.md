@@ -60,13 +60,36 @@ is.
 | Click & drag | Move the dog anywhere; it stays where you drop it |
 | Right click | Context menu |
 
-**Context menu:** Pet · Feed · Play · Sleep/Wake · Sound toggle ·
-Reset position · Hide dog · Preferences.
+**Context menu:** name header · Pet · Feed · Play · Sleep/Wake · Sound toggle ·
+React to my activity · Reset position · Hide (turns the extension off) ·
+Preferences.
 
-**Preferences:** show/hide, dog size, initial corner, enable animations, idle
-breathing, idle frequency, sound, reset position, reset all.
+**Preferences:** pet name, dog size, initial corner, enable animations, idle
+breathing, idle frequency, sound, activity reactions, reset position, reset all.
 
 Position (and sleep state) are remembered across GNOME Shell restarts.
+
+### Name your pet
+
+Set a name in **Preferences → Your pet → Name**. It appears as the header of
+the right-click menu, in the *Pet …* / *Feed …* items, and on a small name tag
+when you hover over your pet.
+
+### Reacting to what you're doing (opt-in)
+
+Turn on **React to my activity** (context menu, or Preferences → Reactions).
+Two independent, event-driven signals — no polling, no keylogging, nothing
+leaves your machine:
+
+| Signal | How it's detected | What the pet does |
+|---|---|---|
+| Music | any MPRIS player reporting `PlaybackStatus = Playing` | bobs and sways along, with the odd ♪ |
+| Focused app | `Shell.WindowTracker` (editor/IDE/terminal, browser, media, creative) | occasional "mood beats" |
+
+While you're **coding**, the mood depends on how long the session has run:
+excited when you sit down, happy/wagging early on, the occasional grumpy spell,
+and tired/sad once you pass ~25 and ~50 minutes. Moods are brief — the pet
+shows an emotion for a second or two, then settles back to idle.
 
 ---
 
@@ -163,12 +186,18 @@ This resets every option, including the dog's saved position, to defaults. If yo
 
 ---
 
-## Unhide the pet
-```bash 
-dconf write /org/gnome/shell/extensions/desktop-dog/show-dog true
-gnome-extensions enable desktop-dog@custom.local
-```
-This will show the dog if it doesn't appear after some time if you click on hide dog button.
+## Hiding and bringing the pet back
+
+**Hide** in the right-click menu now simply **turns the extension off** — no
+hidden invisible state, and no terminal command needed to recover.
+
+To bring your pet back, switch **Desktop Dog** on again the normal way:
+
+- **Extension Manager** / **Extensions** app → toggle *Desktop Dog* on, or
+- `gnome-extensions enable desktop-dog@custom.local`
+
+Enabling the extension always shows the pet (if an older version left
+`show-dog` off, it is repaired automatically on enable).
 
 ---
 
@@ -196,9 +225,19 @@ Then restart GNOME Shell.
   library to play a short system cue. No custom bark audio is bundled; if GSound
   isn't available the toggle simply stays silent (no errors). To add a real
   bark, drop a `bark.oga` into `assets/` and adjust `_playSound()`.
-- **Hiding the dog** from the context menu sets *Show the dog* off. To bring it
-  back, open **Preferences** and turn *Show the dog* back on (there's
-  deliberately no always-on tray icon, to keep things minimal).
+- **Hiding the dog** turns the extension off. Switch it back on in Extension
+  Manager / Extensions (there's deliberately no always-on tray icon).
+- **"Vibing" is not beat-detection.** The pet bobs at a fixed, pleasant tempo
+  while a player reports *Playing*. Reading the actual tempo would require
+  capturing and analysing the audio stream, which this extension deliberately
+  does not do.
+- **Activity reactions read only** which application has focus (via
+  `Shell.WindowTracker`) and whether a media player says it is playing (MPRIS).
+  Keystrokes, window titles and file contents are never inspected.
+- **App detection is name-based.** Editors/IDEs/terminals are matched against a
+  list of well-known names, so an unusual tool may be classified as "other"
+  (the pet simply stays calm). Extend `_classifyApp()` in `extension.js` to add
+  your own.
 - **Transparent corners are still clickable.** The input region is the dog's
   bounding box (a rectangle), so fully-transparent pixels inside that box still
   catch a click. This is a GNOME Shell input-region limitation (regions are

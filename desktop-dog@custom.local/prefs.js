@@ -4,8 +4,12 @@ import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
 import Gio from 'gi://Gio';
 
+// NOTE: the preferences run in a separate process that registers the shell's
+// JS under the capitalised /org/gnome/Shell/Extensions/js/ prefix. The
+// lowercase resource:///org/gnome/shell/extensions/prefs.js path only exists
+// inside gnome-shell itself, so importing that here fails with an ImportError.
 import {ExtensionPreferences} from
-    'resource:///org/gnome/shell/extensions/prefs.js';
+    'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 export default class DesktopDogPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
@@ -26,17 +30,32 @@ export default class DesktopDogPreferences extends ExtensionPreferences {
         const page = new Adw.PreferencesPage({title: _('Desktop Dog')});
         window.add(page);
 
+        // ---- Your pet ----------------------------------------------------
+        const identity = new Adw.PreferencesGroup({
+            title: _('Your pet'),
+            description: _('Use “Hide” in the pet’s right-click menu to turn the ' +
+                'extension off; switch it back on here in Extensions to bring ' +
+                'your pet back.'),
+        });
+        page.add(identity);
+
+        const nameRow = new Adw.EntryRow({title: _('Name')});
+        nameRow.text = settings.get_string('pet-name');
+        nameRow.connect('changed', () => {
+            const value = nameRow.text.trim();
+            if (value !== settings.get_string('pet-name'))
+                settings.set_string('pet-name', value);
+        });
+        settings.connect('changed::pet-name', () => {
+            const value = settings.get_string('pet-name');
+            if (nameRow.text !== value)
+                nameRow.text = value;
+        });
+        identity.add(nameRow);
+
         // ---- Appearance ------------------------------------------------
         const appearance = new Adw.PreferencesGroup({title: _('Appearance')});
         page.add(appearance);
-
-        const showRow = new Adw.SwitchRow({
-            title: _('Show the dog'),
-            subtitle: _('Display the dog on the desktop'),
-        });
-        settings.bind('show-dog', showRow, 'active',
-            Gio.SettingsBindFlags.DEFAULT);
-        appearance.add(showRow);
 
         const sizeRow = new Adw.SpinRow({
             title: _('Dog size'),
@@ -109,6 +128,44 @@ export default class DesktopDogPreferences extends ExtensionPreferences {
         settings.bind('enable-sound', soundRow, 'active',
             Gio.SettingsBindFlags.DEFAULT);
         behaviour.add(soundRow);
+
+        // ---- Reactions ---------------------------------------------------
+        const reactions = new Adw.PreferencesGroup({
+            title: _('React to what you’re doing'),
+            description: _('Your pet can notice music playback and which app ' +
+                'you’re using. Nothing you type is read, and nothing leaves ' +
+                'your computer.'),
+        });
+        page.add(reactions);
+
+        const activityRow = new Adw.SwitchRow({
+            title: _('Enable reactions'),
+            subtitle: _('Master switch for activity-based behaviour'),
+        });
+        settings.bind('activity-reactions', activityRow, 'active',
+            Gio.SettingsBindFlags.DEFAULT);
+        reactions.add(activityRow);
+
+        const musicRow = new Adw.SwitchRow({
+            title: _('Vibe to music'),
+            subtitle: _('Bob along while a media player is playing (MPRIS)'),
+        });
+        settings.bind('react-to-music', musicRow, 'active',
+            Gio.SettingsBindFlags.DEFAULT);
+        settings.bind('activity-reactions', musicRow, 'sensitive',
+            Gio.SettingsBindFlags.GET);
+        reactions.add(musicRow);
+
+        const appsRow = new Adw.SwitchRow({
+            title: _('Moods while working'),
+            subtitle: _('Excited, happy, grumpy or tired depending on the app ' +
+                'you’re focused on and how long you’ve been at it'),
+        });
+        settings.bind('react-to-apps', appsRow, 'active',
+            Gio.SettingsBindFlags.DEFAULT);
+        settings.bind('activity-reactions', appsRow, 'sensitive',
+            Gio.SettingsBindFlags.GET);
+        reactions.add(appsRow);
 
         // ---- Position / reset -----------------------------------------
         const maintenance = new Adw.PreferencesGroup({title: _('Position & reset')});
