@@ -220,6 +220,68 @@ export default class DesktopDogPreferences extends ExtensionPreferences {
             Gio.SettingsBindFlags.GET);
         reactions.add(appsRow);
 
+        // ---- Sites -------------------------------------------------------
+        const sites = new Adw.PreferencesGroup({
+            title: _('Websites'),
+            description: _('Comma-separated keywords matched against the ' +
+                'browser window title. GNOME only exposes the window title, ' +
+                'not the URL, so match on words that appear in the page title.'),
+        });
+        page.add(sites);
+
+        const mkList = (key, title, subtitle) => {
+            const row = new Adw.EntryRow({title});
+            row.set_tooltip_text(subtitle);
+            row.text = settings.get_strv(key).join(', ');
+            row.connect('changed', () => {
+                const list = row.text.split(',')
+                    .map(v => v.trim()).filter(v => v.length > 0);
+                const cur = settings.get_strv(key);
+                if (list.join('\u0000') !== cur.join('\u0000'))
+                    settings.set_strv(key, list);
+            });
+            settings.connect(`changed::${key}`, () => {
+                const joined = settings.get_strv(key).join(', ');
+                if (row.text !== joined)
+                    row.text = joined;
+            });
+            sites.add(row);
+            return row;
+        };
+        mkList('study-sites', _('Study sites'),
+            _('Pet puts on glasses and studies'));
+        mkList('fun-sites', _('Fun sites'),
+            _('Pet messes about instead'));
+
+        // ---- Attention ----------------------------------------------------
+        const attention = new Adw.PreferencesGroup({
+            title: _('Attention'),
+            description: _('Your pet notices when you have wandered off.'),
+        });
+        page.add(attention);
+
+        const sulkRow = new Adw.SwitchRow({
+            title: _('Get irritated when ignored'),
+            subtitle: _('Sulk after the computer has been idle a while'),
+        });
+        settings.bind('idle-irritation', sulkRow, 'active',
+            Gio.SettingsBindFlags.DEFAULT);
+        attention.add(sulkRow);
+
+        const sulkMinRow = new Adw.SpinRow({
+            title: _('Patience'),
+            subtitle: _('Minutes of no input before sulking'),
+            adjustment: new Gtk.Adjustment({
+                lower: 1, upper: 180, step_increment: 1, page_increment: 5,
+                value: settings.get_int('idle-minutes'),
+            }),
+        });
+        settings.bind('idle-minutes', sulkMinRow, 'value',
+            Gio.SettingsBindFlags.DEFAULT);
+        settings.bind('idle-irritation', sulkMinRow, 'sensitive',
+            Gio.SettingsBindFlags.GET);
+        attention.add(sulkMinRow);
+
         // ---- Position / reset -----------------------------------------
         const maintenance = new Adw.PreferencesGroup({title: _('Position & reset')});
         page.add(maintenance);

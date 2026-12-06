@@ -197,6 +197,52 @@ def draw_tail(g, pose):
         circle(g, 27, 16, 1.5, LGT)
 
 
+def draw_standing(g, legs):
+    """Upright, man-like body: torso, arms, two legs."""
+    ellipse(g, 16, 19, 4.4, 5.2, FUR)            # torso
+    ellipse(g, 16, 20, 2.5, 3.8, LGT)            # chest/belly
+
+    if legs == 'kick':                           # one leg swung forward
+        ellipse(g, 10, 19, 1.7, 2.6, FUR)        # trailing arm
+        ellipse(g, 22, 16, 1.7, 2.3, FUR)        # arm up for balance
+        rect(g, 13, 23, 15, 28, FUR)             # planted leg
+        ellipse(g, 14, 29, 2.1, 1.3, LGT)
+        for x in (18, 20, 22, 24):               # extended leg
+            circle(g, x, 25, 1.7, FUR)
+        ellipse(g, 26, 25, 2.2, 1.5, LGT)        # kicking foot
+    elif legs == 'run':                          # mid-stride
+        ellipse(g, 10, 16, 1.7, 2.4, FUR)
+        ellipse(g, 22, 21, 1.7, 2.4, FUR)
+        for (x, y) in ((14, 24), (12, 27)):      # trailing leg
+            circle(g, x, y, 1.8, FUR)
+        ellipse(g, 11, 29, 2.1, 1.3, LGT)
+        for (x, y) in ((19, 24), (21, 27)):      # leading leg
+            circle(g, x, y, 1.8, FUR)
+        ellipse(g, 22, 29, 2.1, 1.3, LGT)
+    else:                                        # plain stand
+        ellipse(g, 10, 19, 1.7, 2.6, FUR)
+        ellipse(g, 22, 19, 1.7, 2.6, FUR)
+        rect(g, 13, 23, 15, 28, FUR)
+        rect(g, 17, 23, 19, 28, FUR)
+        ellipse(g, 14, 29, 2.1, 1.3, LGT)
+        ellipse(g, 18, 29, 2.1, 1.3, LGT)
+
+    rect(g, 12, 14, 20, 15, COL)                 # collar at the neck
+    ellipse(g, 16, 16, 1.2, 1.2, TAG)
+
+
+def build_treat():
+    """Standalone bone biscuit, animated up to the mouth when feeding."""
+    g = new_grid()
+    rect(g, 9, 14, 23, 18, BONE)
+    for cx in (9, 23):
+        circle(g, cx, 13, 3.0, BONE)
+        circle(g, cx, 19, 3.0, BONE)
+    rect(g, 12, 15, 20, 16, BONEHI)
+    outline(g)
+    return g
+
+
 def draw_headphones(g):
     """Band hugging the top of the head plus two ear cups."""
     for y in range(0, 17):
@@ -274,30 +320,14 @@ def draw_extra(g, extra):
 
 # ---- full dog ------------------------------------------------------------
 
-def build(pose):
-    g = new_grid()
-    eyes   = pose['eyes']
-    mouth  = pose['mouth']
-    tail   = pose['tail']
-    extra  = pose.get('extra')
+def draw_head(pose, g=None):
+    """Head, ears, face and accessories. Returns the grid it drew on, so the
+    upright poses can render it smaller and composite it higher up."""
+    if g is None:
+        g = new_grid()
     cheeks = pose.get('cheeks', 'normal')
 
-    # tail is behind the body
-    draw_tail(g, tail)
-
-    # body (sitting) + chest
-    ellipse(g, 16, 24, 8.2, 7.0, FUR)
-    ellipse(g, 16, 25, 4.2, 5.6, LGT)
-
-    # front paws
-    ellipse(g, 12, 30, 2.6, 1.9, LGT)
-    ellipse(g, 20, 30, 2.6, 1.9, LGT)
-
-    # collar across the neck
-    rect(g, 10, 20, 22, 21, COL)
-    ellipse(g, 16, 22, 1.3, 1.3, TAG)
-
-    # head: tan cap, cream face overlay -> two-tone Shiba look
+    # tan cap, cream face overlay -> two-tone Shiba look
     circle(g, 16, 12, 8.0, DRK)
     ellipse(g, 16, 14, 7.0, 6.2, FUR)
 
@@ -310,18 +340,58 @@ def build(pose):
     if pose.get('headphones'):
         draw_headphones(g)
 
-    # muzzle
-    ellipse(g, 16, 17, 4.6, 3.6, LGT)
+    ellipse(g, 16, 17, 4.6, 3.6, LGT)            # muzzle
 
-    # cheeks
     cr = 1.9 if cheeks == 'big' else 1.4
     ellipse(g, 9, 16, cr, cr * 0.75, PINK)
     ellipse(g, 23, 16, cr, cr * 0.75, PINK)
 
     if pose.get('glasses'):
         draw_glasses(g)
-    draw_eyes(g, eyes)
-    draw_mouth(g, mouth)
+    draw_eyes(g, pose['eyes'])
+    draw_mouth(g, pose['mouth'])
+    return g
+
+
+def blit(dst, src, scale=1.0, cx_dst=16, cy_dst=12, cx_src=16, cy_src=12):
+    """Nearest-neighbour composite of one grid onto another."""
+    for y in range(H):
+        for x in range(W):
+            sx = int(round((x - cx_dst) / scale + cx_src))
+            sy = int(round((y - cy_dst) / scale + cy_src))
+            if 0 <= sx < W and 0 <= sy < H and src[sy][sx] is not None:
+                dst[y][x] = src[sy][sx]
+
+
+def build(pose):
+    g = new_grid()
+    tail   = pose['tail']
+    extra  = pose.get('extra')
+
+    # tail is behind the body
+    draw_tail(g, tail)
+
+    if pose.get('body') == 'stand':
+        draw_standing(g, pose.get('legs', 'stand'))
+    else:
+        # body (sitting) + chest
+        ellipse(g, 16, 24, 8.2, 7.0, FUR)
+        ellipse(g, 16, 25, 4.2, 5.6, LGT)
+
+        # front paws
+        ellipse(g, 12, 30, 2.6, 1.9, LGT)
+        ellipse(g, 20, 30, 2.6, 1.9, LGT)
+
+        # collar across the neck
+        rect(g, 10, 20, 22, 21, COL)
+        ellipse(g, 16, 22, 1.3, 1.3, TAG)
+
+    # head (optionally shrunk + raised for the upright poses)
+    if pose.get('body') == 'stand':
+        blit(g, draw_head(pose), scale=0.68, cy_dst=7)
+    else:
+        draw_head(pose, g)
+
     if pose.get('laptop'):
         draw_laptop(g)
     draw_extra(g, extra)
@@ -349,6 +419,15 @@ POSES = {
     # studying / reading
     'dog-reading': dict(eyes='study', mouth='smile', tail='side',
                         glasses=True, laptop=True),
+    # upright action poses (kicking the ball, chasing it)
+    'dog-kick':    dict(eyes='excited', mouth='open', tail='up',
+                        body='stand', legs='kick'),
+    'dog-run':     dict(eyes='happy', mouth='tongue', tail='up',
+                        body='stand', legs='run'),
+    'dog-stand':   dict(eyes='open', mouth='smile', tail='up',
+                        body='stand', legs='stand'),
+    # irritated with an idle human
+    'dog-annoyed': dict(eyes='angry', mouth='frown', tail='side'),
 }
 
 
@@ -381,6 +460,10 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
     grids = {}
     grids['ball'] = build_ball()
+    grids['treat'] = build_treat()
+    with open(os.path.join(out_dir, 'treat.svg'), 'w') as f:
+        f.write(to_svg(grids['treat']))
+    print('wrote', os.path.join(out_dir, 'treat.svg'))
     with open(os.path.join(out_dir, 'ball.svg'), 'w') as f:
         f.write(to_svg(grids['ball']))
     print('wrote', os.path.join(out_dir, 'ball.svg'))
