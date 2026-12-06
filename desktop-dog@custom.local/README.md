@@ -60,14 +60,16 @@ is.
 | Click & drag | Move the dog anywhere; it stays where you drop it (dragging is **not** an interaction — the pet keeps whatever it was doing) |
 | Right click | Context menu |
 
-**Feeding** lifts the treat up to the muzzle and eats it in three bites — the
-treat visibly shrinks and disappears, with a chew between each bite and a happy
-bounce at the end.
+**Feeding** puts a bowl of food down: the pet drops its head into the bowl and
+eats with a head-down bob, the food visibly goes down, and it finishes with its
+head up licking its chops.
 
-**Playing** is a proper kick-about: the pet stands up, boots the ball across
-the desktop, runs after it (mirrored to face the way it's going, toward
-whichever side of the screen has room), and trots back with it to exactly where
-it started.
+**Playing** is a real dog's game of fetch — the pet drops into a **play bow**,
+noses the ball rolling across the desktop, tears after it **on all fours** (two
+alternating stride frames, mirrored to face the way it's going, toward whichever
+side of the screen has room), trots back with it, and bows again for another go.
+
+**Sleeping** curls up and lies down on its side, the way a dog actually sleeps.
 
 **Context menu:** name header · Pet · Feed · Play · Sleep/Wake · Sound toggle ·
 React to my activity · **Test sound** · Reset position ·

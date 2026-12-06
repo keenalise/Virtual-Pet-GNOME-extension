@@ -39,6 +39,10 @@ LIDKEY = '#9aa7b8'  # laptop base / keyboard edge
 BOOKCV = '#b5553f'  # book cover
 BOOKPG = '#fff7ec'  # book pages
 BOOKLN = '#c9b9a6'  # lines of text
+BOWL   = '#5fb0c9'  # food bowl
+BOWLHI = '#8fd3e8'  # bowl rim
+KIBBLE = '#9a6540'  # food
+KIBHI  = '#b57e55'  # food highlight
 
 
 def new_grid():
@@ -200,40 +204,6 @@ def draw_tail(g, pose):
         circle(g, 27, 16, 1.5, LGT)
 
 
-def draw_standing(g, legs):
-    """Upright, man-like body: torso, arms, two legs."""
-    ellipse(g, 16, 22, 4.6, 4.3, FUR)            # torso
-    ellipse(g, 16, 23, 2.7, 3.1, LGT)            # chest/belly
-
-    if legs == 'kick':                           # one leg swung forward
-        ellipse(g, 10, 22, 1.7, 2.3, FUR)        # trailing arm
-        ellipse(g, 22, 19, 1.7, 2.1, FUR)        # arm up for balance
-        rect(g, 13, 25, 15, 29, FUR)             # planted leg
-        ellipse(g, 14, 30, 2.1, 1.3, LGT)
-        for x in (19, 21, 23):                   # extended leg
-            circle(g, x, 27, 1.7, FUR)
-        ellipse(g, 25, 27, 2.1, 1.4, LGT)        # kicking foot
-    elif legs == 'run':                          # mid-stride
-        ellipse(g, 10, 19, 1.7, 2.2, FUR)
-        ellipse(g, 22, 23, 1.7, 2.2, FUR)
-        for (x, y) in ((14, 26), (12, 28)):      # trailing leg
-            circle(g, x, y, 1.7, FUR)
-        ellipse(g, 11, 30, 2.1, 1.3, LGT)
-        for (x, y) in ((19, 26), (21, 28)):      # leading leg
-            circle(g, x, y, 1.7, FUR)
-        ellipse(g, 22, 30, 2.1, 1.3, LGT)
-    else:                                        # plain stand
-        ellipse(g, 10, 22, 1.7, 2.3, FUR)
-        ellipse(g, 22, 22, 1.7, 2.3, FUR)
-        rect(g, 13, 25, 15, 29, FUR)
-        rect(g, 17, 25, 19, 29, FUR)
-        ellipse(g, 14, 30, 2.1, 1.3, LGT)
-        ellipse(g, 18, 30, 2.1, 1.3, LGT)
-
-    rect(g, 12, 18, 20, 19, COL)                 # collar at the neck
-    ellipse(g, 16, 20, 1.2, 1.2, TAG)
-
-
 def build_treat():
     """Standalone bone biscuit, animated up to the mouth when feeding."""
     g = new_grid()
@@ -288,15 +258,22 @@ def draw_laptop(g):
 
 
 def draw_book(g):
-    """An open book held up in front of the pet."""
+    """Open book tilted toward the viewer: both pages visible, spine in the
+    middle, outer edges raised so it reads as open rather than as a cover."""
     eg = new_grid()
-    rect(eg, 8, 21, 24, 29, BOOKCV)          # cover, seen edge-on
-    rect(eg, 9, 22, 15, 28, BOOKPG)          # left page
-    rect(eg, 17, 22, 23, 28, BOOKPG)         # right page
-    rect(eg, 16, 21, 16, 29, BOOKCV)         # spine
-    for y in (24, 26):                       # lines of text
-        rect(eg, 10, y, 14, y, BOOKLN)
-        rect(eg, 18, y, 22, y, BOOKLN)
+    # pages: each is a trapezoid, higher at the outer edge
+    for side in (-1, 1):
+        for i in range(8):                   # 8 columns per page
+            x = 16 + side * (2 + i)
+            top = 22 - (i * 5) // 8          # outer edge rides up
+            rect(eg, x, top, x, 29, BOOKPG)
+            rect(eg, x, 30, x, 30, BOOKCV)   # cover edge under the pages
+    rect(eg, 15, 22, 17, 30, BOOKCV)         # spine / gutter
+    for side in (-1, 1):                     # lines of text on both pages
+        for row, y in enumerate((24, 26, 28)):
+            x0 = 16 + side * 3
+            x1 = 16 + side * (9 - row)
+            rect(eg, min(x0, x1), y, max(x0, x1), y, BOOKLN)
     outline(eg)
     for y in range(H):
         for x in range(W):
@@ -313,6 +290,24 @@ def build_ball():
         circle(g, x, y, r, '#d97b7b')
     outline(g)
     return g
+
+
+def draw_bowl(g, level):
+    """Food bowl on the ground in front of the pet."""
+    eg = new_grid()
+    if level == 'full':
+        ellipse(eg, 16, 26, 4.2, 2.0, KIBBLE)
+        circle(eg, 14, 26, 1.2, KIBHI)
+        circle(eg, 18, 26, 1.1, KIBHI)
+    elif level == 'half':
+        ellipse(eg, 16, 27, 3.0, 1.3, KIBBLE)
+    ellipse(eg, 16, 28, 5.6, 2.1, BOWLHI)        # rim
+    ellipse(eg, 16, 30, 5.0, 2.1, BOWL)          # bowl
+    outline(eg)
+    for y in range(H):
+        for x in range(W):
+            if eg[y][x] is not None:
+                g[y][x] = eg[y][x]
 
 
 def draw_extra(g, extra):
@@ -391,31 +386,25 @@ def build(pose):
     # tail is behind the body
     draw_tail(g, tail)
 
-    if pose.get('body') == 'stand':
-        draw_standing(g, pose.get('legs', 'stand'))
-    else:
-        # body (sitting) + chest
-        ellipse(g, 16, 24, 8.2, 7.0, FUR)
-        ellipse(g, 16, 25, 4.2, 5.6, LGT)
+    # Every pose uses exactly this body and this head, so the pet never
+    # changes shape or size - only its face, and the props around it.
+    ellipse(g, 16, 24, 8.2, 7.0, FUR)
+    ellipse(g, 16, 25, 4.2, 5.6, LGT)
 
-        # front paws
-        ellipse(g, 12, 30, 2.6, 1.9, LGT)
-        ellipse(g, 20, 30, 2.6, 1.9, LGT)
+    ellipse(g, 12, 30, 2.6, 1.9, LGT)            # front paws
+    ellipse(g, 20, 30, 2.6, 1.9, LGT)
 
-        # collar across the neck
-        rect(g, 10, 20, 22, 21, COL)
-        ellipse(g, 16, 22, 1.3, 1.3, TAG)
+    rect(g, 10, 20, 22, 21, COL)                 # collar
+    ellipse(g, 16, 22, 1.3, 1.3, TAG)
 
-    # head (optionally shrunk + raised for the upright poses)
-    if pose.get('body') == 'stand':
-        blit(g, draw_head(pose), scale=0.90, cy_dst=10)
-    else:
-        draw_head(pose, g)
+    draw_head(pose, g)
 
     if pose.get('laptop'):
         draw_laptop(g)
     if pose.get('book'):
         draw_book(g)
+    if pose.get('bowl'):
+        draw_bowl(g, pose['bowl'])
     draw_extra(g, extra)
 
     outline(g)
@@ -427,8 +416,7 @@ POSES = {
     'dog-blink':   dict(eyes='blink', mouth='smile',  tail='side'),
     'dog-wag':     dict(eyes='open',  mouth='smile',  tail='up'),
     'dog-happy':   dict(eyes='happy', mouth='open',   tail='up'),
-    'dog-sleep':   dict(eyes='closed', mouth='tiny',  tail='down'),
-    'dog-eating':  dict(eyes='down',  mouth='open',   tail='side', extra='bone'),
+    'dog-sleep':   dict(eyes='closed', mouth='tiny', tail='down'),
     'dog-playing': dict(eyes='happy', mouth='tongue', tail='up'),
     'dog-petted':  dict(eyes='happy', mouth='smile',  tail='up',   cheeks='big'),
     # activity / mood poses
@@ -442,13 +430,10 @@ POSES = {
     'dog-coding':  dict(eyes='study', mouth='smile', tail='side',
                         glasses=True, laptop=True),
     'dog-reading': dict(eyes='down', mouth='smile', tail='side', book=True),
-    # upright action poses (kicking the ball, chasing it)
-    'dog-kick':    dict(eyes='excited', mouth='open', tail='up',
-                        body='stand', legs='kick'),
-    'dog-run':     dict(eyes='happy', mouth='tongue', tail='up',
-                        body='stand', legs='run'),
-    'dog-stand':   dict(eyes='open', mouth='smile', tail='up',
-                        body='stand', legs='stand'),
+    # eating from a bowl - same body, the bowl is just a prop in front
+    'dog-eat-a':   dict(eyes='down', mouth='open', tail='side', bowl='full'),
+    'dog-eat-b':   dict(eyes='down', mouth='open', tail='side', bowl='half'),
+    'dog-eat-c':   dict(eyes='happy', mouth='tongue', tail='up', bowl='empty'),
     # irritated with an idle human
     'dog-annoyed': dict(eyes='angry', mouth='frown', tail='side'),
 }
@@ -483,10 +468,6 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
     grids = {}
     grids['ball'] = build_ball()
-    grids['treat'] = build_treat()
-    with open(os.path.join(out_dir, 'treat.svg'), 'w') as f:
-        f.write(to_svg(grids['treat']))
-    print('wrote', os.path.join(out_dir, 'treat.svg'))
     with open(os.path.join(out_dir, 'ball.svg'), 'w') as f:
         f.write(to_svg(grids['ball']))
     print('wrote', os.path.join(out_dir, 'ball.svg'))
